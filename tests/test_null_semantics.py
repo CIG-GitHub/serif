@@ -3,8 +3,9 @@ The null doctrine (docs/null-semantics.md):
 
   Element-wise: unknown in, unknown out. Kleene logic for & and |.
   Numeric aggregates skip nulls; empty remainder yields an identity or None.
-  all()/any() fold with Kleene logic; only actually empty input returns the
-  identity with SerifEmptyReductionWarning unless on_empty= is passed.
+  all()/any() skip nulls too; with no known values (empty or all null) they
+  return the identity with SerifEmptyReductionWarning unless
+  warn_on_empty=False is passed.
 
 Plus the dtype dispatch for &/|/^: Kleene logical on bool vectors,
 Python bitwise on int vectors.
@@ -313,17 +314,18 @@ def test_float_sum_identity_preserves_dtype():
 @pytest.mark.parametrize("data, all_result, any_result", [
     ([True, True], True, True),
     ([True, False], False, True),
-    ([True, None], None, True),
+    ([True, None], True, True),
     ([False, True], False, True),
     ([False, False], False, False),
-    ([False, None], False, None),
-    ([None, True], None, True),
-    ([None, False], False, None),
-    ([None, None], None, None),
-    ([None], None, None),
+    ([False, None], False, False),
+    ([None, True], True, True),
+    ([None, False], False, False),
+    ([True, False, None], False, True),
     ([None, True, False], False, True),
 ])
-def test_verdicts_fold_kleene_logic(data, all_result, any_result):
+def test_verdicts_reduce_known_values(data, all_result, any_result):
+    # Reductions discard nulls, exactly as sum() does; only element-wise
+    # operations carry unknowns forward.
     with warnings.catch_warnings():
         warnings.simplefilter('error', SerifEmptyReductionWarning)
         v = Vector(data)
@@ -334,10 +336,10 @@ def test_verdicts_fold_kleene_logic(data, all_result, any_result):
 @pytest.mark.parametrize("data, all_result, any_result", [
     ([1, 2], True, True),
     ([0, 0], False, False),
-    ([1, None], None, True),
-    ([None, 0], False, None),
-    (['', None], False, None),
-    ([None, 'yes'], None, True),
+    ([1, None], True, True),
+    ([None, 0], False, False),
+    (['', None], False, False),
+    ([None, 'yes'], True, True),
 ])
 def test_verdicts_preserve_known_value_truthiness(data, all_result, any_result):
     v = Vector(data)
@@ -345,62 +347,75 @@ def test_verdicts_preserve_known_value_truthiness(data, all_result, any_result):
     assert v.any() is any_result
 
 
-def test_dropna_explicitly_reduces_only_known_values():
-    assert Vector([True, None]).dropna().all() is True
-    assert Vector([False, None]).dropna().any() is False
+def test_elementwise_is_kleene_but_reduction_skips():
+    v = Vector([True, None])
+    assert list(v & Vector([None, False])) == [None, False]
+    assert v.all() is True
 
 
-@pytest.mark.parametrize("data, verdict, enters", [
+@pytest.mark.parametrize("data", [
+    [], [None], [None, None], [True], [False], [True, None], [False, None],
+    [True, False, None],
+])
+def test_all_any_duality_holds(data):
+    v = Vector(data, dtype=Schema(bool, True))
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore', SerifEmptyReductionWarning)
+        assert v.all() is (not (~v).any())
+
+
+@pytest.mark.parametrize("data, strict, enters", [
     ([6, 7], True, True),
     ([6, 4], False, False),
-    ([6, None], None, False),
-    ([None, None], None, False),
+    ([6, None], False, False),
+    ([None, None], False, False),
 ])
-def test_comparison_all_requires_positive_truth_in_if(data, verdict, enters):
-    result = (Vector(data) > 5).all()
-    assert result is verdict
+def test_fillna_false_is_the_strict_all(data, strict, enters):
+    # A null counts against the verdict once it is filled with False.
+    result = (Vector(data) > 5).fillna(False).all()
+    assert result is strict
     entered = False
     if result:
         entered = True
     assert entered is enters
 
 
+def test_known_values_verdict_ignores_nulls_in_if():
+    assert (Vector([6, None]) > 5).all() is True
+
+
 # ---------------------------------------------------------------------------
-# Empty verdict reductions return the identity and warn
+# No known values: the identity, with a warning
 # ---------------------------------------------------------------------------
 
+@pytest.mark.parametrize("data", [[], [None], [None, None]])
 @pytest.mark.parametrize("method, identity", [('all', True), ('any', False)])
-def test_verdict_over_empty_input_warns_identity(method, identity):
-    # Python semantics: all([]) is True, any([]) is False — plus a warning,
-    # because a verdict from no evidence might not be what you meant.
+def test_no_known_values_warns_identity(data, method, identity):
+    # Python semantics: all([]) is True, any([]) is False -- plus a warning,
+    # because a verdict from no evidence might not be what you meant. An
+    # all-null vector has no evidence either, so it warns the same way.
+    v = Vector(data, dtype=Schema(bool, True))
     with pytest.warns(SerifEmptyReductionWarning):
-        assert getattr(Vector([]), method)() is identity
+        assert getattr(v, method)() is identity
 
 
-@pytest.mark.parametrize("method", ['all', 'any'])
-@pytest.mark.parametrize("verdict", [True, False])
-def test_on_empty_value_is_the_verdict_and_silences(method, verdict):
+@pytest.mark.parametrize("data", [[], [None, None]])
+@pytest.mark.parametrize("method, identity", [('all', True), ('any', False)])
+def test_warn_on_empty_false_silences(data, method, identity):
     with warnings.catch_warnings():
         warnings.simplefilter("error", SerifEmptyReductionWarning)
-        assert getattr(Vector([]), method)(on_empty=verdict) is verdict
+        result = getattr(Vector(data), method)(warn_on_empty=False)
+    assert result is identity
 
 
-def test_explicit_on_empty_none_still_warns():
-    # Explicit None retains the default empty-input policy.
-    with pytest.warns(SerifEmptyReductionWarning):
-        assert Vector([]).all(on_empty=None) is True
-
-
-@pytest.mark.parametrize("on_empty", [None, True, False])
-def test_on_empty_does_not_override_nonempty_results(on_empty):
+def test_warn_on_empty_does_not_change_known_results():
     with warnings.catch_warnings():
         warnings.simplefilter('error', SerifEmptyReductionWarning)
-        assert Vector([True, None]).all(on_empty=on_empty) is None
-        assert Vector([False, None]).any(on_empty=on_empty) is None
-        assert Vector([None]).all(on_empty=on_empty) is None
-        assert Vector([None]).any(on_empty=on_empty) is None
-        assert Vector([False, None]).all(on_empty=on_empty) is False
-        assert Vector([True, None]).any(on_empty=on_empty) is True
+        for warn_on_empty in (True, False):
+            assert Vector([False, None]).all(warn_on_empty=warn_on_empty) is False
+            assert Vector([True, None]).any(warn_on_empty=warn_on_empty) is True
+            assert Vector([True, None]).all(warn_on_empty=warn_on_empty) is True
+            assert Vector([False, None]).any(warn_on_empty=warn_on_empty) is False
 
 
 def test_decisive_value_settles_among_nulls():
@@ -410,25 +425,29 @@ def test_decisive_value_settles_among_nulls():
         assert Vector([None, True, None]).any() is True
 
 
-@pytest.mark.parametrize("bad", ['yes', 1, 0, 1.0])
-def test_on_empty_rejects_non_bool(bad):
-    # Identity check, not truthiness: on_empty=1 is a bug, not a True.
-    with pytest.raises(SerifTypeError, match='on_empty'):
-        Vector([True]).all(on_empty=bad)
-    with pytest.raises(SerifTypeError, match='on_empty'):
-        Vector([True]).any(on_empty=bad)
+@pytest.mark.parametrize("bad", [None, 'yes', 1, 0, 1.0])
+def test_warn_on_empty_rejects_non_bool(bad):
+    # Identity check, not truthiness: warn_on_empty=0 is a bug, not a False.
+    with pytest.raises(SerifTypeError, match='warn_on_empty'):
+        Vector([True]).all(warn_on_empty=bad)
+    with pytest.raises(SerifTypeError, match='warn_on_empty'):
+        Vector([True]).any(warn_on_empty=bad)
 
 
 def test_no_verdict_warning_teaches():
-    with pytest.warns(SerifEmptyReductionWarning, match='on_empty'):
+    with pytest.warns(SerifEmptyReductionWarning, match='warn_on_empty=False'):
         Vector([]).all()
     with pytest.warns(SerifEmptyReductionWarning, match='empty vector'):
         Vector([]).any()
+    with pytest.warns(SerifEmptyReductionWarning, match='2 values, all null'):
+        Vector([None, None]).any()
 
 
 def test_warning_escalates_to_error_via_filter():
-    # The old raise is one filter away for anyone who wants it back.
+    # A raise is one filter away for anyone who wants it.
     with warnings.catch_warnings():
         warnings.simplefilter("error", SerifEmptyReductionWarning)
         with pytest.raises(SerifEmptyReductionWarning):
             Vector([]).any()
+        with pytest.raises(SerifEmptyReductionWarning):
+            Vector([None]).all()

@@ -4,6 +4,8 @@ import warnings
 
 from .._execution import DECLINED
 from .._vector import Schema
+from .._vector.reductions import VERDICT_IDENTITY
+from .._vector.reductions import known_verdict
 from .._vector.selection import take_storage
 from .._vector.storage import _TemporalStorage
 from ..errors import SerifEmptyReductionWarning
@@ -146,10 +148,7 @@ def _known_reduction_schema(source, method_name, accessor_name):
         if method_name == 'count':
             return Schema(int, False)
         if method_name in ('all', 'any'):
-            return Schema(
-                bool,
-                source_schema.nullable if source_schema is not None else True,
-            )
+            return Schema(bool, False)
         if source_schema is None:
             return None
         if method_name in ('first', 'last', 'min', 'max'):
@@ -215,8 +214,11 @@ def _invoke_bound_reduction(vector, method_name, accessor_name):
     return getattr(target, method_name)()
 
 
-# Verdict reductions whose empty case has a Python identity to return.
-_VERDICT_IDENTITY = {'all': True, 'any': False}
+def _verdict_identity(method_name, accessor_name):
+    """The empty-fold identity for bound all()/any(); None for others."""
+    if accessor_name is not None:
+        return None
+    return VERDICT_IDENTITY.get(method_name)
 
 
 def _warn_empty_verdict_groups(
@@ -227,24 +229,23 @@ def _warn_empty_verdict_groups(
     method_name,
     function_name,
 ):
-    """One warning per aggregation output naming the empty-verdict groups."""
-    identity = _VERDICT_IDENTITY[method_name]
+    """One warning per aggregation output naming the no-known-value groups."""
+    identity = VERDICT_IDENTITY[method_name]
     if empty_keys == [()]:
-        where = "the whole table has zero rows"
+        where = "the whole table has no known values (zero rows or all null)"
     else:
         shown = ", ".join(repr(key) for key in empty_keys[:8])
         if len(empty_keys) > 8:
             shown += ", ..."
         where = (
-            f"{len(empty_keys)} of {total_groups} groups have zero rows "
-            f"(keys: {shown})"
+            f"{len(empty_keys)} of {total_groups} groups have no known "
+            f"values (keys: {shown})"
         )
     warnings.warn(
         f"{function_name}() aggregation '{aggregation_name}' "
         f"({description}): {where}; {method_name}() returned its identity "
-        f"({identity}) there. Qualify via a lambda to state the empty-case "
-        f"verdict yourself and silence this warning, e.g. "
-        f"lambda g: g.<col>.{method_name}(on_empty={identity}).",
+        f"({identity}) there. Qualify via a lambda to silence this warning, "
+        f"e.g. lambda g: g.<col>.{method_name}(warn_on_empty=False).",
         SerifEmptyReductionWarning,
         stacklevel=2,
     )
@@ -298,7 +299,7 @@ def apply_aggregations(
                     _make_group_slicer(column) for column in source_columns
                 ]
                 fanned = [[] for _ in range(width)]
-                identity = _VERDICT_IDENTITY.get(method_name)
+                identity = _verdict_identity(method_name, accessor_name)
                 empty_by_column = [[] for _ in range(width)]
                 total_groups = 0
 
@@ -309,12 +310,11 @@ def apply_aggregations(
                             row_indices,
                             source_names[index],
                         )
-                        if (
-                            identity is not None
-                            and len(column_slice) == 0
-                        ):
-                            empty_by_column[index].append(key)
-                            value = identity
+                        if identity is not None:
+                            value = known_verdict(column_slice, method_name)
+                            if value is None:
+                                empty_by_column[index].append(key)
+                                value = identity
                         else:
                             value = _invoke_bound_reduction(
                                 column_slice,
@@ -358,9 +358,7 @@ def apply_aggregations(
                         and identity is not None
                         and fanned[index]
                     ):
-                        output_schema = Schema(
-                            bool, any(value is None for value in fanned[index]),
-                        )
+                        output_schema = Schema(bool, False)
                     if output_schema is None and infer_result_schema:
                         output_schema = _known_reduction_schema(
                             source_columns[index],
@@ -374,16 +372,18 @@ def apply_aggregations(
                     )
             else:
                 slicer = _make_group_slicer(source)
-                identity = _VERDICT_IDENTITY.get(method_name)
+                identity = _verdict_identity(method_name, accessor_name)
                 empty_keys = []
                 total_groups = 0
                 output = []
                 for key, row_indices in group_items:
                     total_groups += 1
                     group_vector = slicer(row_indices, None)
-                    if identity is not None and len(group_vector) == 0:
-                        empty_keys.append(key)
-                        value = identity
+                    if identity is not None:
+                        value = known_verdict(group_vector, method_name)
+                        if value is None:
+                            empty_keys.append(key)
+                            value = identity
                     else:
                         value = _invoke_bound_reduction(
                             group_vector,
@@ -408,9 +408,7 @@ def apply_aggregations(
                     )
                 output_schema = result_schema
                 if output_schema is None and identity is not None and output:
-                    output_schema = Schema(
-                        bool, any(value is None for value in output),
-                    )
+                    output_schema = Schema(bool, False)
                 if output_schema is None and infer_result_schema:
                     output_schema = _known_reduction_schema(
                         source,

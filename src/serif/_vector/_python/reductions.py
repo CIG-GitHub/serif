@@ -92,25 +92,27 @@ def dist(left_storage, right_storage):
 
 
 def all_(storage):
-    seen_null = False
+    """AND over the known values; None means there were no known values."""
+    seen_known = False
     for value in storage:
         if value is None:
-            seen_null = True
             continue
         if not value:
             return False
-    return None if seen_null else True
+        seen_known = True
+    return True if seen_known else None
 
 
 def any_(storage):
-    seen_null = False
+    """OR over the known values; None means there were no known values."""
+    seen_known = False
     for value in storage:
         if value is None:
-            seen_null = True
             continue
         if value:
             return True
-    return None if seen_null else False
+        seen_known = True
+    return False if seen_known else None
 
 
 def mean(storage):

@@ -24,11 +24,11 @@ class SerifIndexError(SerifError, IndexError):
 
 
 class SerifEmptyReductionWarning(UserWarning):
-    """Warned when all()/any() reduces empty input to the identity.
+    """Warned when all()/any() find no known values.
 
-    With zero elements, serif returns the Python identity (all() -> True,
-    any() -> False) and warns. Pass on_empty=True/False to choose the empty
-    result and silence the warning. Nonempty all-null inputs return None
-    without this warning.
+    all()/any() skip nulls. With no known values -- an empty vector or one
+    whose values are all null -- they return the Python identity (all() ->
+    True, any() -> False) and warn: the verdict came from no evidence.
+    Pass warn_on_empty=False to silence the warning.
     """
     pass

@@ -389,79 +389,85 @@ class TestAggregateWindowEdgeCases:
 
 
 class TestVerdictReductionsInAggregations:
-	"""Grouped verdicts preserve unknowns and warn only for empty inputs."""
+	"""Grouped verdicts skip nulls and warn for groups with no known values."""
 
 	@pytest.mark.parametrize('operation', ['aggregate', 'window'])
 	@pytest.mark.parametrize('method, expected', [
-		('all', [None, False, None, False]),
-		('any', [True, None, None, True]),
+		('all', [True, False, True, False]),
+		('any', [True, False, False, True]),
 	])
 	@pytest.mark.parametrize('use_callable', [False, True])
-	def test_grouped_kleene_verdicts(self, operation, method, expected, use_callable):
+	def test_grouped_verdicts_skip_nulls(self, operation, method, expected, use_callable):
 		table = Table({
 			'region': ['A', 'A', 'B', 'B', 'C', 'C', 'D', 'D'],
 			'ok': [True, None, False, None, None, None, True, False],
 		})
 		reducer = getattr(table.ok, method)
 		if use_callable:
-			reducer = lambda g: getattr(g.ok, method)(on_empty=False)
-		with warnings.catch_warnings():
-			warnings.simplefilter('error', SerifEmptyReductionWarning)
-			result = getattr(table, operation)(
-				groupby=table.region,
-				aggregations={'flags': reducer},
-			)
+			reducer = lambda g: getattr(g.ok, method)(warn_on_empty=False)
+			with warnings.catch_warnings():
+				warnings.simplefilter('error', SerifEmptyReductionWarning)
+				result = getattr(table, operation)(
+					groupby=table.region,
+					aggregations={'flags': reducer},
+				)
+		else:
+			# Group C is all null: no known values, so it warns.
+			with pytest.warns(SerifEmptyReductionWarning, match=r"1 of 4 groups.*'C'"):
+				result = getattr(table, operation)(
+					groupby=table.region,
+					aggregations={'flags': reducer},
+				)
 		if operation == 'window':
 			expected = [value for value in expected for _ in range(2)]
 		assert list(result.flags) == expected
-		assert result.flags.schema() == Schema(bool, True)
+		assert result.flags.schema() == Schema(bool, False)
 
 	@pytest.mark.parametrize('method, expected_a, expected_b', [
-		('all', [True, False], [None, None]),
-		('any', [True, False], [True, None]),
+		('all', [True, False], [True, True]),
+		('any', [True, False], [True, False]),
 	])
-	def test_aggregate_block_preserves_unknowns(self, method, expected_a, expected_b):
+	def test_aggregate_block_skips_nulls(self, method, expected_a, expected_b):
 		table = Table({
 			'region': ['E', 'E', 'W', 'W'],
 			'a': [True, True, False, False],
 			'b': [True, None, None, None],
 		})
-		with warnings.catch_warnings():
-			warnings.simplefilter('error', SerifEmptyReductionWarning)
+		with pytest.warns(SerifEmptyReductionWarning) as caught:
 			result = table.aggregate(
 				groupby=table.region,
 				aggregations={'ok_': getattr(table['a', 'b'], method)},
 			)
+		assert len(caught) == 1
+		assert "column 'b'" in str(caught[0].message)
 		assert list(result.ok_a) == expected_a
 		assert list(result.ok_b) == expected_b
 		assert result.ok_a.schema() == Schema(bool, False)
-		assert result.ok_b.schema() == Schema(bool, True)
+		assert result.ok_b.schema() == Schema(bool, False)
 
-	@pytest.mark.parametrize('method', ['all', 'any'])
-	def test_aggregate_whole_table_unknown_is_nullable_bool(self, method):
+	@pytest.mark.parametrize('method, identity', [('all', True), ('any', False)])
+	def test_aggregate_whole_table_all_null_warns_identity(self, method, identity):
 		table = Table({'ok': [None, None]})
-		with warnings.catch_warnings():
-			warnings.simplefilter('error', SerifEmptyReductionWarning)
+		with pytest.warns(SerifEmptyReductionWarning, match='whole table'):
 			result = table.aggregate(aggregations={'flags': getattr(table.ok, method)})
-		assert result.flags[0] is None
-		assert result.flags.schema() == Schema(bool, True)
-		assert list(result.flags | True) == [True]
+		assert result.flags[0] is identity
+		assert result.flags.schema() == Schema(bool, False)
 
 	@pytest.mark.parametrize('operation', ['aggregate', 'window'])
-	@pytest.mark.parametrize('method', ['all', 'any'])
-	def test_every_group_unknown_keeps_boolean_schema(self, operation, method):
+	@pytest.mark.parametrize('method, identity', [('all', True), ('any', False)])
+	def test_every_group_unknown_returns_identity(self, operation, method, identity):
 		table = Table({'region': ['E', 'W'], 'ok': [None, None]})
-		with warnings.catch_warnings():
-			warnings.simplefilter('error', SerifEmptyReductionWarning)
+		with pytest.warns(SerifEmptyReductionWarning, match='2 of 2 groups') as caught:
 			result = getattr(table, operation)(
 				groupby=table.region,
 				aggregations={'flags': getattr(table.ok, method)},
 			)
-		assert list(result.flags) == [None, None]
-		assert result.flags.schema() == Schema(bool, True)
+		assert len(caught) == 1
+		assert list(result.flags) == [identity, identity]
+		assert result.flags.schema() == Schema(bool, False)
 
 	@pytest.mark.parametrize('method, identity', [('all', True), ('any', False)])
-	def test_empty_whole_table_warns_and_can_be_qualified(self, method, identity):
+	def test_empty_whole_table_warns_and_can_be_silenced(self, method, identity):
 		table = Table({'ok': []})
 		with pytest.warns(SerifEmptyReductionWarning, match='whole table'):
 			result = table.aggregate(aggregations={'flags': getattr(table.ok, method)})
@@ -474,9 +480,9 @@ class TestVerdictReductionsInAggregations:
 		with warnings.catch_warnings():
 			warnings.simplefilter('error', SerifEmptyReductionWarning)
 			result = table.aggregate(aggregations={
-				'flags': lambda g: getattr(g.ok, method)(on_empty=not identity),
+				'flags': lambda g: getattr(g.ok, method)(warn_on_empty=False),
 			})
-		assert result.flags[0] is (not identity)
+		assert result.flags[0] is identity
 
 	@pytest.mark.parametrize('method, identity', [('all', True), ('any', False)])
 	def test_empty_block_warns_once_per_output_column(self, method, identity):

@@ -51,7 +51,7 @@ def test_empty_window_derives_known_reducer_schemas():
         Schema(str, True),
         Schema(float, False),
         Schema(int, False),
-        Schema(bool, True),
+        Schema(bool, False),
         Schema(float, False),
         Schema(float, False),
         Schema(int, False),
@@ -90,12 +90,14 @@ def test_empty_window_preserves_group_schema_and_unresolved_output():
 
 
 @pytest.mark.parametrize('method', ['all', 'any'])
-def test_empty_verdict_schema_tracks_source_nullability(method):
+def test_empty_verdict_schema_is_never_nullable(method):
+    # all()/any() skip nulls and fall back to their identity, so a verdict
+    # is always a known bool, whatever the source's nullability.
     source = _empty_source()
     result = source.window('Group Key', {
         'nullable_flag': getattr(source.value, method),
         'dense_flag': getattr(source.score, method),
     })
-    assert result.nullable_flag.schema() == Schema(bool, True)
+    assert result.nullable_flag.schema() == Schema(bool, False)
     assert result.dense_flag.schema() == Schema(bool, False)
     assert len(result) == 0

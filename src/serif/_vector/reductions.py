@@ -62,14 +62,13 @@ def constant(vector, value, *, dtype=None, nullable=None):
     return _ConstantReduction(value, schema)
 
 
-def _check_on_empty(method_name, on_empty):
-    # Identity checks, not truthiness: on_empty=1 is a bug, not a True.
-    if on_empty is None or on_empty is True or on_empty is False:
+def _check_warn_on_empty(method_name, warn_on_empty):
+    # Identity checks, not truthiness: warn_on_empty=0 is a bug, not a False.
+    if warn_on_empty is True or warn_on_empty is False:
         return
     raise SerifTypeError(
-        f"{method_name}(): on_empty must be True or False (or None, the "
-        f"default, which returns the identity and warns on empty input); "
-        f"got {on_empty!r}"
+        f"{method_name}(): warn_on_empty must be True or False; "
+        f"got {warn_on_empty!r}"
     )
 
 
@@ -192,44 +191,62 @@ def dist(vector, other):
     return _python_reductions.dist(vector._storage, right_values)
 
 
-def _empty_verdict(method_name, on_empty, identity):
-    if on_empty is not None:
-        return on_empty
-    warnings.warn(
-        f"{method_name}() over an empty vector: returning "
-        f"{identity}, the identity, as Python's {method_name}([]) does. "
-        f"Pass on_empty=True or on_empty=False to state the empty-case "
-        f"verdict yourself and silence this warning.",
-        SerifEmptyReductionWarning,
-        stacklevel=4,
+# all()/any() skip nulls like every other reduction. With no known values
+# they return Python's identity for the empty fold.
+VERDICT_IDENTITY = {'all': True, 'any': False}
+
+
+def known_verdict(vector, method_name):
+    """Fold a rank-1 vector's known values; None if there were none.
+
+    Shared by Vector.all()/any() and grouped aggregation, which reports
+    groups with no known values in one warning of its own.
+    """
+    fold = (
+        _python_reductions.all_
+        if method_name == 'all'
+        else _python_reductions.any_
     )
+    return fold(vector._storage)
+
+
+def _verdict(vector, method_name, warn_on_empty):
+    _check_warn_on_empty(method_name, warn_on_empty)
+    if vector.ndims() == 2:
+        return _vector_class()._from_iterable_known_kind(
+            (
+                getattr(column, method_name)(warn_on_empty=warn_on_empty)
+                for column in vector.cols()
+            ),
+            bool,
+            name=None,
+        )
+    verdict = known_verdict(vector, method_name)
+    if verdict is not None:
+        return verdict
+    identity = VERDICT_IDENTITY[method_name]
+    if warn_on_empty:
+        n = len(vector._storage)
+        input_description = (
+            "an empty vector" if n == 0 else f"{n} values, all null"
+        )
+        warnings.warn(
+            f"{method_name}() found no known values ({input_description}): "
+            f"returning {identity}, the identity, as Python's "
+            f"{method_name}([]) does. Pass warn_on_empty=False to silence "
+            f"this warning.",
+            SerifEmptyReductionWarning,
+            stacklevel=4,
+        )
     return identity
 
 
-def all(vector, on_empty=None):
-    _check_on_empty('all', on_empty)
-    if vector.ndims() == 2:
-        return _vector_class()._from_iterable_known_kind(
-            (c.all(on_empty=on_empty) for c in vector.cols()),
-            bool,
-            name=None,
-        )
-    if len(vector._storage) == 0:
-        return _empty_verdict('all', on_empty, True)
-    return _python_reductions.all_(vector._storage)
+def all(vector, warn_on_empty=True):
+    return _verdict(vector, 'all', warn_on_empty)
 
 
-def any(vector, on_empty=None):
-    _check_on_empty('any', on_empty)
-    if vector.ndims() == 2:
-        return _vector_class()._from_iterable_known_kind(
-            (c.any(on_empty=on_empty) for c in vector.cols()),
-            bool,
-            name=None,
-        )
-    if len(vector._storage) == 0:
-        return _empty_verdict('any', on_empty, False)
-    return _python_reductions.any_(vector._storage)
+def any(vector, warn_on_empty=True):
+    return _verdict(vector, 'any', warn_on_empty)
 
 
 def mean(vector):

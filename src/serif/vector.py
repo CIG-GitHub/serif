@@ -533,33 +533,26 @@ class Vector():
             nullable=nullable,
         )
 
-    def all(self, on_empty=None):
+    def all(self, warn_on_empty=True):
         """
-        Fold truth values using Kleene AND.
+        True if every known value is truthy. Nulls are skipped, as in sum().
 
-        A known falsy element settles False. Otherwise, any null makes the
-        result None; all known truthy elements yield True. Python treats a
-        None result as false in an if condition.
-
-        Empty input returns True and warns SerifEmptyReductionWarning.
-        Pass on_empty=True or False to choose the empty result and silence
-        the warning. This does not override nonempty unknown results.
+        With no known values (empty or all null), returns True, as Python's
+        all([]) does, and warns SerifEmptyReductionWarning. Pass
+        warn_on_empty=False to silence the warning. For the strict reading,
+        where a null counts against the verdict, use v.fillna(False).all().
         """
-        return _reductions.all(self, on_empty=on_empty)
+        return _reductions.all(self, warn_on_empty=warn_on_empty)
 
-    def any(self, on_empty=None):
+    def any(self, warn_on_empty=True):
         """
-        Fold truth values using Kleene OR.
+        True if any known value is truthy. Nulls are skipped, as in sum().
 
-        A known truthy element settles True. Otherwise, any null makes the
-        result None; all known falsy elements yield False. Python treats a
-        None result as false in an if condition.
-
-        Empty input returns False and warns SerifEmptyReductionWarning.
-        Pass on_empty=True or False to choose the empty result and silence
-        the warning. This does not override nonempty unknown results.
+        With no known values (empty or all null), returns False, as Python's
+        any([]) does, and warns SerifEmptyReductionWarning. Pass
+        warn_on_empty=False to silence the warning.
         """
-        return _reductions.any(self, on_empty=on_empty)
+        return _reductions.any(self, warn_on_empty=warn_on_empty)
 
     def mean(self):
         return _reductions.mean(self)
