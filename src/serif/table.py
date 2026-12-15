@@ -452,10 +452,13 @@ class Table(Vector):
         Inner join two Tables on specified key columns.
         Only returns rows where keys match in both tables.
 
+        External Vectors (including copies) only match rows. Only actual
+        same-named key columns with a unique pairing share an output column.
+
         Args:
             other: Table to join with
-            left_on: Column name(s) or Vector(s) from left table
-            right_on: Column name(s) or Vector(s) from right table
+            left_on: Column name(s) or Vector(s) aligned to left rows
+            right_on: Column name(s) or Vector(s) aligned to right rows
             expect_left_unique: If True, raises if any left key appears more than once
             expect_right_unique: If True, raises if any right key appears more than once (default True)
 
@@ -476,10 +479,13 @@ class Table(Vector):
         Left join two Tables on specified key columns.
         Returns all rows from left table, with matching rows from right (or None for no match).
 
+        External Vectors (including copies) only match rows. Only actual
+        same-named key columns with a unique pairing share an output column.
+
         Args:
             other: Table to join with
-            left_on: Column name(s) or Vector(s) from left table
-            right_on: Column name(s) or Vector(s) from right table
+            left_on: Column name(s) or Vector(s) aligned to left rows
+            right_on: Column name(s) or Vector(s) aligned to right rows
             expect_left_unique: If True, raises if any left key appears more than once
             expect_right_unique: If True, raises if any right key appears more than once (default True)
 
@@ -503,10 +509,13 @@ class Table(Vector):
             - Matching rows combined
             - None where no match exists
 
+        External Vectors (including copies) only match rows. Only actual
+        same-named key columns with a unique pairing share an output column.
+
         Args:
             other: Table to join with
-            left_on: Column name(s) or Vector(s) from left table
-            right_on: Column name(s) or Vector(s) from right table
+            left_on: Column name(s) or Vector(s) aligned to left rows
+            right_on: Column name(s) or Vector(s) aligned to right rows
             expect_left_unique: If True, raises if any left key appears more than once
             expect_right_unique: If True, raises if any right key appears more than once (default False)
 

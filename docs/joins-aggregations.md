@@ -16,8 +16,35 @@ result = left.inner_join(right, left_on='id', right_on='id')
 # Returns rows for id 2 and 3
 ```
 
-Matched key columns are de-duplicated: the result carries a single `id`
-column (from the left side), not `id` and `id__2`.
+### Which keys appear in the result?
+
+All three joins keep the left columns in order, followed by the remaining
+right columns in order. A key pair shares one output column only when
+both vectors are actual columns of their respective tables, their original
+names match, and the pairing is unambiguous. Two unnamed columns can
+also share a slot. In a full join the shared column carries the right key
+on right-only rows.
+
+An external vector can supply one key per row for matching. This includes
+a copy of a column, even if the copy has the same name and values. External
+vectors contribute no output columns and cannot replace or suppress a
+stored column. Add a computed key to the table first if you want to keep it.
+
+```python
+from serif import Table, Vector
+
+left = Table({"x": [1, 2]})
+right = Table({"k": [1, 7], "z": [10, 70]})
+key = Vector([1, 2], name="k")
+result = left.full_join(right, left_on=key, right_on="k")
+result.to_dict()
+# {"x": [1, 2, None], "k": [1, None, 7], "z": [10, None, 70]}
+```
+
+For composite keys, Serif applies this rule to each pair. Repeating an
+identical pair merges it once. If several same-named columns compete for
+one shared slot, all those columns remain separate. Use `result.cols(i)`
+to read them by position.
 
 ### Left Join
 

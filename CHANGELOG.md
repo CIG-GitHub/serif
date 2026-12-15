@@ -26,6 +26,11 @@
 
 ### Fixed
 
+- Joins now retain source columns when a same-named external vector
+  supplies the matching key. Full joins no longer lose right-only keys
+  or fill a left column with values from an external right vector.
+  Shared keys retain declared object schemas even when no rows match.
+
 - `to_parquet()` now writes a column that is None in every row. Such a
   column has no value to type it, so it infers as `object`, and the writer
   used to refuse it as a mixed-type column. It is now written as Parquet's
