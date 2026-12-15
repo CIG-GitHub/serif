@@ -23,6 +23,9 @@ Supported column types (write & read):
     date      → INT32    + ConvertedType=DATE (days since 1970-01-01)
     datetime  → INT64    + ConvertedType=TIMESTAMP_MICROS (µs since epoch)
 
+    all-None  → INT32    + LogicalType=Null (every row null, no value bytes);
+                           reads back as an all-None object column
+
 object (mixed-type) columns and unsupported physical types raise SerifTypeError.
 External files with dictionary encoding or nested schemas are not supported.
 """
@@ -119,6 +122,7 @@ _CT_TIMESTAMP_MICROS = 10
 # exist ONLY here, so the reader must look or it misreads them as raw ints.
 _LT_STRING    = 1
 _LT_TIMESTAMP = 8
+_LT_NULL      = 11   # NullType (thrift name UNKNOWN): every value is null
 
 _LT_NAMES = {1: 'STRING', 2: 'MAP', 3: 'LIST', 4: 'ENUM', 5: 'DECIMAL',
              6: 'DATE', 7: 'TIME', 8: 'TIMESTAMP', 10: 'INTEGER',
@@ -427,6 +431,31 @@ def _enc_schema_element(name: str, phys_type, conv_type, rep_type,
         w.i32(5, num_children)
     if conv_type is not None:
         w.i32(6, conv_type)
+    return w.stop()
+
+
+def _enc_null_schema_element(name: str) -> bytes:
+    """
+    SchemaElement for a column with no known values: INT32 + LogicalType Null.
+
+    This is how pyarrow and DuckDB write an all-null column. The physical
+    type is a placeholder; no value bytes are ever written. The spec
+    requires OPTIONAL repetition, and there is no ConvertedType for Null.
+
+    Fields written (ascending id order for Thrift compact):
+      1:  type            = INT32
+      3:  repetition_type = OPTIONAL
+      4:  name
+      10: logicalType     = union{11: NullType{}}
+    """
+    null_type = _ThriftWriter()
+    null_type.struct(_LT_NULL, _ThriftWriter().stop())
+
+    w = _ThriftWriter()
+    w.i32(1, _T_INT32)
+    w.i32(3, _REP_OPTIONAL)
+    w.string(4, name)
+    w.struct(10, null_type.stop())
     return w.stop()
 
 
@@ -797,6 +826,10 @@ def _encode_object_storage_plain(storage, kind: type, col_name: str,
 def _encode_storage_plain(storage, kind: type, col_name: str,
                           decimal_scale: int = None) -> bytes:
     """Dispatch a validated column to its physical-storage encoder."""
+    if kind is object:
+        # _col_parquet_type admits object columns only when every value is
+        # None: a Null column carries definition levels and no values.
+        return b''
     if kind in (int, float) and isinstance(storage, ArrayStorage):
         return _encode_array_storage_plain(storage)
     if kind is str and isinstance(storage, StringStorage):
@@ -1092,6 +1125,11 @@ def _col_parquet_type(col, col_name: str):
         return _T_FIXED_LEN_BYTE_ARRAY, _CT_DECIMAL, rep, scale, precision
 
     if kind is object:
+        # A column of only None infers as object because there is no value
+        # to type it, not because its types are mixed. Parquet has a type
+        # for exactly this: Null, always OPTIONAL.
+        if all(value is None for value in st):
+            return _T_INT32, None, _REP_OPTIONAL, None, None
         raise SerifTypeError(
             f"Column '{col_name}': object (mixed-type) columns cannot be written to Parquet. "
             "Cast to a single homogeneous type first."
@@ -1128,8 +1166,10 @@ def write_parquet(table, path: str) -> None:
     Raises
     ------
     SerifTypeError
-        If any column has an unsupported type (object, complex, etc.) or
-        if an int column is not backed by ArrayStorage('q').
+        If any column has an unsupported type (mixed-type object, complex,
+        etc.) or if an int column is not backed by ArrayStorage('q'). An
+        object column whose values are all None is not refused: it is
+        written as the Null logical type.
     """
     from ..table import Table as _Table
     if not isinstance(table, _Table):
@@ -1183,7 +1223,9 @@ def write_parquet(table, path: str) -> None:
             'schema', None, None, _REP_REQUIRED, num_children=ncols)
     ]
     for info in col_infos:
-        if info['kind'] is _Decimal:
+        if info['kind'] is object:
+            schema_elems.append(_enc_null_schema_element(info['name']))
+        elif info['kind'] is _Decimal:
             schema_elems.append(
                 _enc_decimal_schema_element(
                     info['name'],
@@ -1687,6 +1729,10 @@ def _elem_to_kind(elem: dict):
             return str, phys, _CT_UTF8
         if fid == 6:  # DATE
             return _date, phys, _CT_DATE
+        if fid == _LT_NULL:
+            # Every value is null; the physical type is a placeholder.
+            # Surfaces as the all-None object column Vector([None] * n) is.
+            return object, phys, None
         if fid == _LT_TIMESTAMP:
             unit = lt.get('timestamp_unit')
             if unit == _TU_MILLIS:
@@ -2145,6 +2191,15 @@ def _read_column_chunk(file_data, cm: dict, kind: type, phys_type: int,
                 page_body, body_pos, null_flags, non_null_count,
                 kind, phys_type, conv_type, col_name)
             page_results.append(page_storage)
+        elif kind is object:
+            # Null logical type: the spec allows no present values. A page
+            # claiming some has values we have no faithful type for.
+            if non_null_count:
+                raise SerifValueError(
+                    f"Column '{col_name}': Null-typed column has "
+                    f"{non_null_count} non-null values; a Null column "
+                    "must be null in every row.")
+            page_results.append([None] * page_num_values)
         else:
             page_values, _ = _decode_plain(
                 page_body, body_pos, kind, phys_type, non_null_count, conv_type

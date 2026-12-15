@@ -364,6 +364,42 @@ def test_unknown_logical_type_raises(tmp_path):
         read_parquet(str(p))
 
 
+def test_null_logical_type_reads_as_all_none_column(tmp_path):
+    # How pyarrow / DuckDB write an all-null column: OPTIONAL INT32 +
+    # LogicalType Null, every definition level 0, no value bytes.
+    p = tmp_path / "lt_null.parquet"
+    _single_column_file(
+        p, phys=_T_INT32, optional=True, num_values=3,
+        page_body=_encode_def_levels([True, True, True]),
+        schema_leaf=parquet_mod._enc_null_schema_element('x'))
+    t = read_parquet(str(p))
+    assert list(t['x']) == [None, None, None]
+    assert t['x'].schema().kind is object
+    assert t['x'].schema().nullable is True
+
+
+def test_null_logical_type_with_present_value_raises(tmp_path):
+    # A Null column has no type for a present value; decoding it as the
+    # INT32 placeholder would invent data.
+    p = tmp_path / "lt_null_bad.parquet"
+    _single_column_file(
+        p, phys=_T_INT32, optional=True, num_values=2,
+        page_body=(_encode_def_levels([True, False])
+                   + array('i', [5]).tobytes()),
+        schema_leaf=parquet_mod._enc_null_schema_element('x'))
+    with pytest.raises(SerifValueError, match='Null-typed'):
+        read_parquet(str(p))['x']
+
+
+def test_required_null_logical_type_with_rows_raises(tmp_path):
+    leaf = _leaf_with_logical_type('x', _T_INT32, parquet_mod._LT_NULL)
+    p = tmp_path / "lt_null_required.parquet"
+    _single_column_file(p, phys=_T_INT32, num_values=1,
+                        page_body=array('i', [5]).tobytes(), schema_leaf=leaf)
+    with pytest.raises(SerifValueError, match='Null-typed'):
+        read_parquet(str(p))['x']
+
+
 # ---------------------------------------------------------------------------
 # Page formats that must raise, not walk into garbage
 # ---------------------------------------------------------------------------

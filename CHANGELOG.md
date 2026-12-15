@@ -22,6 +22,16 @@
 
 ### Fixed
 
+- `to_parquet()` now writes a column that is None in every row. Such a
+  column has no value to type it, so it infers as `object`, and the writer
+  used to refuse it as a mixed-type column. It is now written as Parquet's
+  Null logical type (OPTIONAL INT32, no value bytes), the same way pyarrow
+  and DuckDB write an all-null column. Both Parquet readers, the built-in
+  one and the PyArrow path, now read Null columns, whether serif or
+  another tool wrote them, as all-None `object` columns, the same as
+  `Vector([None] * n)`. An object column with any value in it is still
+  refused, and a file whose Null column holds a value raises
+  `SerifValueError`.
 - The built-in Parquet reader (used when PyArrow is not installed) now
   checks the sizes and counts a file declares before trusting them, so a
   small malformed file raises `SerifValueError` promptly instead of

@@ -593,14 +593,80 @@ class TestNullableRoundtrip:
         result = col(t2, 's')
         assert result[2] is None
 
-    def test_all_null_column_raises_due_to_type_inference(self):
-        # All-None columns have no type-establishing values; serif infers
-        # 'object'.  Parquet can't write object columns.
-        t = Table({'s': [None, None, None]})
+    def test_all_null_column_round_trips_as_null_type(self):
+        # A column of only None has no value to type it, so it infers as
+        # object. That is "untyped", not "mixed": it writes as Parquet's
+        # Null logical type and reads back as the same all-None column.
+        t = Table({'n': [1, 2, 3], 's': [None, None, None]})
+        t2 = roundtrip(t)
+        assert t2.column_names() == ['n', 's']
+        assert col(t2, 'n') == [1, 2, 3]
+        assert col(t2, 's') == [None, None, None]
+        assert t2['s'].schema() == Vector([None, None, None]).schema()
+        assert t2['s'].schema() == Schema(object, True)
+        assert type(t2['s']._storage) is TupleStorage
+
+
+# ---------------------------------------------------------------------------
+# All-None columns: Parquet Null logical type
+# ---------------------------------------------------------------------------
+
+class TestNullTypeColumns:
+
+    def test_schema_element_is_optional_int32_with_null_logical_type(
+            self, tmp_path):
+        path = tmp_path / 'null.parquet'
+        Table({'b': [None, None]}).to_parquet(str(path))
+
+        data = path.read_bytes()
+        footer_len = int.from_bytes(data[-8:-4], 'little')
+        footer = data[-8 - footer_len:-8]
+        meta, _ = parquet_mod._parse_file_metadata(footer, 0)
+        leaf = meta['schema'][1]
+
+        assert leaf['name'] == 'b'
+        assert leaf['type'] == parquet_mod._T_INT32
+        assert leaf['repetition_type'] == parquet_mod._REP_OPTIONAL
+        assert leaf['converted_type'] is None
+        assert leaf['logical_type']['fid'] == parquet_mod._LT_NULL
+
+    def test_several_null_columns_beside_typed_ones(self):
+        t = Table({
+            'a': [None, None, None, None],
+            'name': ['x', None, 'z', 'w'],
+            'b': [None, None, None, None],
+            'score': [1.5, 2.5, None, 4.0],
+            'c': [None, None, None, None],
+        })
+        t2 = roundtrip(t)
+        assert t2.column_names() == ['a', 'name', 'b', 'score', 'c']
+        for name in ('a', 'b', 'c'):
+            assert col(t2, name) == [None] * 4
+            assert t2[name].schema() == Schema(object, True)
+        assert col(t2, 'name') == ['x', None, 'z', 'w']
+        assert col(t2, 'score') == [1.5, 2.5, None, 4.0]
+
+    def test_masked_deferred_read_of_null_column(self, tmp_path):
+        path = tmp_path / 'masked.parquet'
+        Table({'a': [1, 2, 3, 4], 'b': [None] * 4}).to_parquet(str(path))
+
+        source = Table.from_parquet(str(path))
+        selected = source[source['a'] > 2]
+
+        assert list(selected['b']) == [None, None]
+        assert selected['b'].schema() == Schema(object, True)
+
+    def test_object_column_with_any_value_still_raises(self):
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            t = Table({'mixed': [None, 'string', None, 42]})
+        assert t['mixed'].schema().kind is object
         path = tempfile.mktemp(suffix='.parquet')
         try:
-            with pytest.raises(SerifTypeError):
+            with pytest.raises(SerifTypeError, match='mixed-type'):
                 t.to_parquet(path)
+            assert not os.path.exists(path)
         finally:
             if os.path.exists(path):
                 os.unlink(path)
@@ -656,16 +722,11 @@ class TestEdgeCases:
         t2 = roundtrip(t)
         assert col(t2, 'x') == [99.9]
 
-    def test_single_value_null_raises_due_to_type_inference(self):
-        # Single-None column: serif infers 'object', parquet write raises.
-        t = Table({'x': [None]})
-        path = tempfile.mktemp(suffix='.parquet')
-        try:
-            with pytest.raises(SerifTypeError):
-                t.to_parquet(path)
-        finally:
-            if os.path.exists(path):
-                os.unlink(path)
+    def test_single_value_null_round_trips_as_null_type(self):
+        # Single-None column: infers object, writes as the Null logical type.
+        t2 = roundtrip(Table({'x': [None]}))
+        assert col(t2, 'x') == [None]
+        assert t2['x'].schema() == Schema(object, True)
 
     def test_empty_string(self):
         t = Table({'s': ['', 'non-empty', '']})

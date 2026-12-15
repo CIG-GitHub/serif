@@ -21,7 +21,7 @@ prototyped:
     file back to the pure reader, whose errors are the ones users see.
 
 Supported: everything serif's own writer emits — int64, float64, string,
-bool, date32, timestamp[us/ms], decimal128 — so every serif-written file
+bool, date32, timestamp[us/ms], decimal128, null — so every serif-written file
 takes this path. Foreign types whose values the pure reader also surfaces
 widen EXACTLY in C first (see _target_type): small/32-bit ints → int64,
 float32 → float64, large_string → string, date64 → date32, and
@@ -89,6 +89,9 @@ def _target_type(t):
     return `DECLINED`: the whole file declines, and the pure reader's refusal
     is what users see, with pyarrow installed or not.
     """
+    if _pa.types.is_null(t):
+        # Parquet's Null logical type: no values to decode, every row None.
+        return t
     if _pa.types.is_dictionary(t):
         vt = t.value_type
         return (_target_type(vt)
@@ -241,6 +244,11 @@ def _to_vector(arr, name, nullable):
     # own type — not the file schema's — is what decodes here.
     n = len(arr)
     t = arr.type
+
+    if _pa.types.is_null(t):
+        # The same all-None object column the pure reader builds.
+        return Vector._from_iterable_known_dtype(
+            [None] * n, _Schema(object, nullable), name=name)
 
     if _pa.types.is_string(t):
         dtype = _Schema(str, nullable)
