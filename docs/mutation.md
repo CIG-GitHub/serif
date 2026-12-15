@@ -111,7 +111,7 @@ batch scope. Entering copies each column's buffers once, so every write
 inside can land raw and O(1):
 
 ```python
-with t.batch() as m:              # m IS t; columns writable
+with t.batch() as m:              # m IS t; columns acquired here are writable
     for i in hot_indices:
         m.v[i] = fix(m.v[i])
 ```
@@ -122,6 +122,13 @@ Exiting makes every column read-only again, including references that escaped
 the scope. Nesting raises. An exception mid-scope leaves the table
 partially mutated (no rollback) — a batch is imperative code and owns
 its own consistency.
+
+A column obtained before entry remains a read-only snapshot. A direct
+column handle obtained inside the batch refers to the live column and
+loses write access on exit. Use `m.v.copy()` to keep its current values.
+Copies, projections and deferred masks made during the batch retain their
+values even if later writes change the source. Copying a writable buffer
+costs O(n). Replacing a column also detaches it from the supplied vector.
 
 ## Freezing: `freeze()`
 

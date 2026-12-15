@@ -95,7 +95,9 @@ def unary_storage(storage, op_func):
             typecode,
             (op_func(storage._data[i]) for i in range(len(storage._data))),
         )
-        return ArrayStorage(new_data, storage._mask)
+        # In a batch, later writes may flip the source validity bits.
+        mask = storage._mask
+        return ArrayStorage(new_data, mask[:] if mask is not None else None)
     return TupleStorage(tuple(
         None if value is None else op_func(value)
         for value in storage

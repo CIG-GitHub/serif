@@ -69,20 +69,20 @@ class _BatchScope:
                 "Table is already inside a batch() scope; "
                 "nesting is not supported."
             )
+        # Stage fresh shells before granting write access. Existing column
+        # handles stay read-only, including handles from a previous batch.
+        columns = tuple(
+            column if column._owner is FROZEN else column.copy()
+            for column in table._storage
+        )
         token = _EditToken(table, _columns.refresh_column_map)
         table._batch_edit = token
         try:
-            for column in table._storage:
-                if column._owner is FROZEN:
-                    continue
-                private = getattr(column._storage, 'private_copy', None)
-                if private is not None:
-                    column._storage = private()
-                column._owner = token
+            _columns.adopt_columns(table, columns)
+            table._storage = TupleStorage.from_iterable(columns, nullable=False)
         except Exception:
             token.active = False
             table._batch_edit = None
-            _columns.adopt_columns(table)
             raise
         return table
 

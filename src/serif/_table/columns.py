@@ -16,6 +16,7 @@ from ..naming import _sanitize_user_name
 from ..vector import Vector
 from .._vector.mutation import FROZEN
 from .._vector.storage import TupleStorage
+from .._vector.storage import private_storage
 
 
 def _table_class():
@@ -40,6 +41,10 @@ def adopt_columns(table, columns=None):
     for column in columns:
         # A frozen column stays frozen even while its Table holds it.
         if column._owner is not FROZEN:
+            # Replacements can share buffers with their caller just as
+            # columns at batch entry can share with earlier snapshots.
+            if table._batch_edit is not None:
+                column._storage = private_storage(column._storage)
             column._owner = owner
 
 

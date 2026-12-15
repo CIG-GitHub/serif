@@ -43,6 +43,12 @@ from .nullable import BitMask
 from .nullable import _BitMaskBuilder
 
 
+def private_storage(storage):
+    """Detach buffers capable of in-place batch writes. Immutable storage can share."""
+    private = getattr(storage, "private_copy", None)
+    return private() if private is not None else storage
+
+
 class ArrayStorage:
     """
     Contiguous numeric storage using array.array.
