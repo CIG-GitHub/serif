@@ -55,7 +55,7 @@ def test_empty_aggregate_derives_known_scalar_and_block_schemas():
         Schema(str, True),
         Schema(float, False),
         Schema(int, False),
-        Schema(bool, True),
+        Schema(bool, False),
         Schema(float, False),
         Schema(float, False),
         Schema(int, False),
@@ -90,12 +90,14 @@ def test_empty_aggregate_preserves_explicit_object_group_key_schema():
 
 
 @pytest.mark.parametrize('method', ['all', 'any'])
-def test_empty_verdict_schema_tracks_source_nullability_for_blocks(method):
+def test_empty_verdict_block_schema_is_never_nullable(method):
+    # all()/any() skip nulls and fall back to their identity, so a verdict
+    # is always a known bool, whatever the source's nullability.
     source = _empty_source()
     result = source.aggregate('Group Key', {
         'flags_': getattr(source['Value', 'Score'], method),
     })
-    assert result.flags_value.schema() == Schema(bool, True)
+    assert result.flags_value.schema() == Schema(bool, False)
     assert result.flags_score.schema() == Schema(bool, False)
     assert len(result) == 0
 

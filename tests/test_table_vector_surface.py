@@ -105,46 +105,35 @@ def test_table_filled_rejects_ambiguous_construction():
 
 
 @pytest.mark.parametrize('method, expected', [
-    ('all', [None, False, None]),
-    ('any', [True, None, None]),
+    ('all', [True, False]),
+    ('any', [True, False]),
 ])
-def test_table_verdicts_fold_each_column(method, expected):
+def test_table_verdicts_reduce_each_column_skipping_nulls(method, expected):
     table = Table({
         'a': [True, None],
         'b': [False, None],
-        'c': [None, None],
     })
     with warnings.catch_warnings():
         warnings.simplefilter('error', SerifEmptyReductionWarning)
         result = getattr(table, method)()
     assert result.ndims() == 1
     assert list(result) == expected
-    assert result.schema() == Schema(bool, True)
-
-
-@pytest.mark.parametrize('method', ['all', 'any'])
-def test_table_unknown_verdicts_remain_logically_composable(method):
-    table = Table({'a': [None], 'b': [None]})
-    with warnings.catch_warnings():
-        warnings.simplefilter('error', SerifEmptyReductionWarning)
-        result = getattr(table, method)(on_empty=True)
-    assert list(result) == [None, None]
-    assert result.schema() == Schema(bool, True)
-    assert list(result & False) == [False, False]
-    assert list(result | True) == [True, True]
+    assert result.schema() == Schema(bool, False)
 
 
 @pytest.mark.parametrize('method, identity', [('all', True), ('any', False)])
-def test_table_empty_columns_use_empty_verdict_policy(method, identity):
-    table = Table({'a': [], 'b': []})
-    with pytest.warns(SerifEmptyReductionWarning):
+@pytest.mark.parametrize('values', [[], [None], [None, None]])
+def test_table_columns_without_known_values_warn_identity(method, identity, values):
+    table = Table({'a': values, 'b': values})
+    with pytest.warns(SerifEmptyReductionWarning) as caught:
         result = getattr(table, method)()
+    assert len(caught) == 2
     assert list(result) == [identity, identity]
     assert result.schema() == Schema(bool, False)
     with warnings.catch_warnings():
         warnings.simplefilter('error', SerifEmptyReductionWarning)
-        result = getattr(table, method)(on_empty=not identity)
-    assert list(result) == [not identity, not identity]
+        result = getattr(table, method)(warn_on_empty=False)
+    assert list(result) == [identity, identity]
 
 
 @pytest.mark.parametrize('method', ['all', 'any'])

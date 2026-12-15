@@ -2,30 +2,30 @@
 
 serif is "Python semantics first": known values use Python operations and
 truthiness. A null is a *position with no value* — "we don't know what this
-is." Comparisons propagate that uncertainty, and logical operations use
-Kleene three-valued logic. Joins and filter masks require a positively true
-match, following SQL row-matching semantics.
+is." Element-wise operations propagate that uncertainty, and logical
+operators use Kleene three-valued logic. Reductions summarize the known
+values and discard the unknowns. Joins and filter masks require a
+positively true match, following SQL row-matching semantics.
 
 ## The doctrine (three rules)
 
-> **Unknowns remain unknown unless known values settle the answer.**
+> **Element-wise, unknowns remain unknown unless known values settle the answer.**
 > Element-wise comparisons, arithmetic, and boolean inversion propagate
-> null. Boolean `&` and `|`, and the reductions `all()` and `any()`, use
-> Kleene logic: a known false settles AND; a known true settles OR.
+> null. Boolean `&` and `|` use Kleene logic: a known false settles AND;
+> a known true settles OR.
 >
-> **Summaries use known values; logical reductions fold truth values.**
-> Summaries such as `sum`, `count`, `min`, `max`, and statistics skip
-> nulls. With no known values, they return an identity where one exists
-> (`sum` → `0`, `count` → `0`) or `None` otherwise.
-> `all()` / `any()` retain uncertainty. Only actually empty input yields
-> their identities (`True` / `False`) with a warning unless `on_empty=`
-> explicitly chooses the empty result.
+> **Reductions discard unknowns.**
+> Every reduction (`sum`, `count`, `min`, `max`, statistics, `all`, and
+> `any`) skips nulls and reduces the known values. With no known values,
+> it returns its identity where one exists (`sum` → `0`, `count` → `0`,
+> `all` → `True`, `any` → `False`) or `None` otherwise. `all()` / `any()`
+> warn when their verdict came from no known values; pass
+> `warn_on_empty=False` to silence it.
 >
 > **Handle absence explicitly.**
 > Use `is_na()` to test missingness, `fillna(x)` to replace nulls, and
 > `dropna()` to remove them. `None` among `is_in()` members includes
-> absence as a category. Scalar `== None` and `!= None` raise;
-> `on_empty=` controls empty input only, not unknown values.
+> absence as a category. Scalar `== None` and `!= None` raise.
 
 ## Element-wise operations
 
@@ -96,27 +96,25 @@ only absence obeys the doctrine.) Every other dtype raises `SerifTypeError`:
 
 ## Aggregations
 
-Summaries such as `sum`, `count`, `min`, `max`, and statistics skip
-nulls. Logical reductions `all()` / `any()` fold them using Kleene logic.
-Empty and all-null inputs therefore have different logical results:
+Every reduction skips nulls, then reduces what remains. If nothing
+remains, the result is the reduction's identity where one exists, or
+`None` otherwise. An empty vector and an all-null vector therefore give
+the same result:
 
-| aggregate | nonempty all-null result | empty result |
-|-----------|--------------------------|--------------|
-| `sum`   | `0`                    | `0`        |
-| `count` | `0`                    | `0`        |
-| `max`   | `None`                 | `None`     |
-| `min`   | `None`                 | `None`     |
-| `mean`  | `None`                 | `None`     |
-| `std`   | `None`                 | `None`     |
-| `stdev` | `None`                 | `None`     |
-| `all`   | `None`                 | `True`, warns unless `on_empty=` chooses a verdict |
-| `any`   | `None`                 | `False`, warns unless `on_empty=` chooses a verdict |
+| aggregate | empty or all-null result |
+|-----------|--------------------------|
+| `sum`   | `0`                    |
+| `count` | `0`                    |
+| `max`   | `None`                 |
+| `min`   | `None`                 |
+| `mean`  | `None`                 |
+| `std`   | `None`                 |
+| `stdev` | `None`                 |
+| `all`   | `True`, warns unless `warn_on_empty=False` |
+| `any`   | `False`, warns unless `warn_on_empty=False` |
 
-`sum` and `count` have identities; the statistics listed above have no
-answer without known observations. Logical folds also have identities,
-but a nonempty collection of unknowns is not empty. For example,
-`Vector([None, True]).all()` is `None`: the known true does not establish
-that every element is true.
+If `[3, None].sum()` is `3` and `[].sum()` is `0`, then
+`[None, None].sum()` is `0`. The logical reductions follow the same rule.
 
 ### `v.stats`: strip unknown observations before calculating
 
@@ -142,90 +140,95 @@ population. NumPy may accelerate fixed-width statistics; discrete results
 retain exact Python semantics, while floating reductions can differ in their
 last bits because reduction order is not numerically associative.
 
-### `all()` / `any()`: Kleene folds
+### `all()` / `any()`: reduce the known values
 
-`all()` folds AND: any known falsy value settles `False`; otherwise,
-a null yields `None`, and all known truthy values yield `True`.
-`any()` folds OR: any known truthy value settles `True`; otherwise,
-a null yields `None`, and all known falsy values yield `False`.
-Known nonboolean values retain Python truthiness.
+`all()` is `True` when every known value is truthy; `any()` is `True` when
+some known value is truthy. Nulls are skipped, exactly as `sum()` skips
+them. Known nonboolean values retain Python truthiness.
 
 | vector contents | `all()` | `any()` |
-|-----------------|-----------|-----------|
-| `[True, None]`  | `None`  | `True`  |
-| `[False, None]` | `False` | `None`  |
-| `[None, None]`  | `None`  | `None`  |
+|-----------------|---------|---------|
+| `[True, None]`  | `True`  | `True`  |
+| `[False, None]` | `False` | `False` |
 | `[True, False, None]` | `False` | `True` |
+| `[None, None]`  | `True`, warns | `False`, warns |
+| `[]`            | `True`, warns | `False`, warns |
 
-Use `v.dropna().all()` or `v.dropna().any()` to deliberately reduce only
-known values. If dropping nulls leaves an empty vector, the empty-input
-policy below applies.
-
-#### Empty inputs
-
-With zero elements, `all()` returns `True` and `any()` returns `False`,
-as Python does. Both warn `SerifEmptyReductionWarning`: a filter that
-accidentally selects no rows can otherwise pass a validation or suppress
-an alarm. Set `on_empty=True` or `on_empty=False` to choose the empty
-result and silence the warning:
+Element-wise operations carry uncertainty per position; reductions
+summarize the observations you have. The two policies do not conflict:
 
 ```python
-flags = Vector([])
-flags.all()                # True, with a warning
-flags.all(on_empty=True)   # True, silent
-flags.any(on_empty=False)  # False, silent
-
-Vector([None]).all(on_empty=True)   # None, silent
-Vector([None]).any(on_empty=False)  # None, silent
+v = Vector([True, None])
+v & Vector([None, False])   # [None, False]: Kleene, per position
+v.all()                     # True: every known value is true
 ```
 
-`on_empty=None` retains the default identity-and-warning behavior; it
-does not request a null result for empty input. Other values besides
-`True`, `False`, and `None` raise `SerifTypeError`.
-To make empty reductions raise, use
-`warnings.simplefilter('error', SerifEmptyReductionWarning)`.
+Read the verdicts as statements about known values.
+`Vector([False, None]).any()` is `False`: no *known* value is true. It
+does not establish that every original value is false.
 
-#### Python conditions
+The rule keeps the duality `v.all() == (not (~v).any())`: `~None` is
+`None`, so both sides skip the same positions.
 
-The reduction returns `bool | None`. Python treats `None` as false in
-an `if` or `assert`:
+#### When a null should count against the verdict
+
+Fill the nulls with the answer you want them to give:
 
 ```python
 v = Vector([6, None])
-verdict = (v > 5).all()     # None
-if verdict:
-    proceed()              # not entered
+(v > 5).all()                    # True: the known value exceeds 5
+(v > 5).fillna(False).all()      # False: the unknown value counts against
+
+w = Vector([4, None])
+(w > 5).any()                    # False: no known value exceeds 5
+(w > 5).fillna(True).any()       # True: the unknown value counts toward
 ```
 
-Entering the branch requires a positively true verdict. The other branch
-means "not established that every value exceeds 5"; it can represent
-unknown evidence as well as a known failure. Likewise,
-`if not (v > 5).any():` enters for an unknown result, which does not
-establish that no value exceeds 5. Use `verdict is None`,
-`verdict is False`, and `verdict is True` when those cases need separate
-handling. The reduction preserves uncertainty; Python conditions collapse
-it through truthiness.
+Use `v.is_na().any()` to ask whether any value is unknown.
+
+#### No known values
+
+With no known values, from an empty vector or one whose values are all
+null, `all()` returns `True` and `any()` returns `False`, as Python's
+`all([])` and `any([])` do. Both warn `SerifEmptyReductionWarning`. A
+verdict from no evidence may not be what you meant: a filter that
+accidentally selects no rows, or a column that is entirely null, would
+otherwise pass a validation or suppress an alarm. Pass
+`warn_on_empty=False` to state that you expect this and silence the
+warning. The result is the same either way:
+
+```python
+flags = Vector([])
+flags.all()                        # True, with a warning
+flags.all(warn_on_empty=False)     # True, silent
+
+Vector([None, None]).any()                     # False, with a warning
+Vector([None, None]).any(warn_on_empty=False)  # False, silent
+```
+
+`warn_on_empty` accepts only `True` or `False`; other values raise
+`SerifTypeError`. To make these reductions raise instead, use
+`warnings.simplefilter('error', SerifEmptyReductionWarning)`.
 
 #### Tables, aggregates, and windows
 
-Table reductions apply the same fold to each column and return a boolean
-vector, nullable when an output is unknown. Even when every output is
-`None`, the vector keeps its boolean type and supports `&`, `|`, and `~`.
+Table reductions apply the same rule to each column and return a
+non-nullable boolean vector. Each column with no known values warns once.
 
 Bound reductions in `aggregate()` and `window()` use the same semantics.
-This also applies to per-column blocks in `aggregate()`. All-null groups
-return `None` without an empty warning. Bound logical outputs retain their
-boolean type even when all groups are unknown. Arbitrary lambdas use
-ordinary result type inference.
+This also applies to per-column blocks in `aggregate()`. Groups with no
+known values return the identity, and one warning per output column
+names those groups. Bound logical outputs are non-nullable booleans.
+Arbitrary lambdas use ordinary result type inference.
 
 An ungrouped aggregation over a table with zero rows still evaluates one
 empty group: bound logical reductions return their identities and warn
-once per output column, identifying the whole table. A callable's empty
-reduction emits the vector-level warning. Qualify it explicitly when
-needed: `lambda g: g.flag.all(on_empty=False)`.
+once per output column, identifying the whole table. A callable's
+reduction emits the vector-level warning. Silence it explicitly when
+needed: `lambda g: g.flag.all(warn_on_empty=False)`.
 Grouped aggregations and windows with no groups produce empty result
-columns; no reduction is evaluated and no empty warning is emitted.
-Their bound logical output schemas derive nullability from the source.
+columns; no reduction is evaluated and no warning is emitted. Their bound
+logical output schemas are non-nullable booleans.
 
 ## Filtering and assignment
 
@@ -251,14 +254,17 @@ Masked assignment follows the same rule: a null mask entry assigns nothing.
 **From Python:** scalar equality and inequality against `None` raise in
 serif; use an explicit missingness test. Element-wise comparisons involving
 null positions propagate null. Python's `all([None])` and `any([None])`
-are `False`, treating `None` as a falsy object; serif returns `None`,
-treating the position as unknown. Empty logical reductions retain Python's
-identities, with an additional warning unless `on_empty=` chooses a verdict.
+are both `False`, treating `None` as a falsy object. Serif skips the null
+as an unknown value, so `all([None])` is `True` and `any([None])` is
+`False`, the identities of an empty reduction, with a warning unless
+`warn_on_empty=False`.
 
 **From SQL:** `x = NULL` does not match rows; serif rejects `v == None`
 and provides `is_na()` for missingness. Serif's `sum` over all-null input
-returns `0`, its additive identity. Logical reductions use the Kleene folds
-above, including the distinction between empty and nonempty all-null input.
+returns `0`, its additive identity, where SQL returns `NULL`. Logical
+reductions follow the same rule: `all()` / `any()` over all-null input
+return `True` / `False`, where SQL's `bool_and` / `bool_or` return
+`NULL`.
 
 ## Explicit null tools
 
@@ -268,8 +274,8 @@ null positions. `is_in([..., None])` includes absence as a membership
 category. Scalar `v == None` and `v != None` raise and direct callers to
 `is_na()` or its complement.
 
-`on_empty=` chooses a logical reduction's result for zero elements. It
-does not replace null values or override a nonempty unknown verdict.
+`warn_on_empty=False` silences the warning from a logical reduction with
+no known values. It does not change the result.
 
 ## Null keys in joins and grouping
 

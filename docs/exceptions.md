@@ -63,23 +63,23 @@ except SerifIndexError:
 
 ### SerifEmptyReductionWarning
 Subclass of `UserWarning` — a warning, not an exception. Warned when
-`all()` or `any()` reduce over zero valid values (an empty vector, or one
-whose values are all null): the identity is returned (`all` → `True`,
+`all()` or `any()` find no known values (an empty vector, or one whose
+values are all null): the identity is returned (`all` → `True`,
 `any` → `False`, as Python's `all([])`/`any([])` answer), and this warning
-flags that the verdict came from no evidence. Pass `on_empty=` to state
-the empty-case verdict and silence it. In `aggregate()`/`window()`, one
-warning per output column names the empty groups so you can tell a data
-problem from a legitimately sparse group.
+flags that the verdict came from no evidence. Pass `warn_on_empty=False`
+to silence it; the result is the same. In `aggregate()`/`window()`, one
+warning per output column names the groups with no known values so you
+can tell a data problem from a legitimately sparse group.
 
 ```python
 from serif import SerifEmptyReductionWarning
 
 flags = Vector([None, None])
-flags.any()                 # False, warns SerifEmptyReductionWarning
-flags.any(on_empty=False)   # False — opted into deliberately; silent
+flags.any()                      # False, warns SerifEmptyReductionWarning
+flags.any(warn_on_empty=False)   # False — expected; silent
 
 import warnings
-warnings.simplefilter('error', SerifEmptyReductionWarning)  # the old raise, if you want it
+warnings.simplefilter('error', SerifEmptyReductionWarning)  # raise instead, if you want it
 ```
 
 See docs/null-semantics.md for the full doctrine.
