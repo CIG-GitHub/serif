@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.3.2 – Unreleased
+## 0.3.2 – 2026-12-15
+
+This release makes `all()` and `any()` skip nulls like every other
+reduction, writes all-null columns to Parquet, and hardens the built-in
+Parquet reader against malformed files.
 
 ### Breaking Changes
 
