@@ -113,39 +113,26 @@ def fillna(vector, value):
             fill = validate_scalar(value, dtype)
         except TypeError:
             required_dtype = infer_dtype([value])
-            try:
-                source_kind = dtype.kind
-                target_kind = required_dtype.kind
-                if target_kind is float and source_kind is int:
-                    promote = float
-                elif (
-                    target_kind is complex
-                    and source_kind in (int, float)
-                ):
-                    promote = complex
-                elif target_kind is datetime and source_kind is date:
-                    def promote(item):
-                        return datetime.combine(item, datetime.min.time())
-                else:
-                    raise SerifTypeError(
-                        f'Cannot convert Vector from '
-                        f'{source_kind.__name__} to '
-                        f'{target_kind.__name__}.'
-                    )
-                return Vector._from_iterable_known_dtype(
-                    (
-                        value if item is None else promote(item)
-                        for item in vector._storage
-                    ),
-                    Schema(target_kind, False),
-                    name=vector._name,
-                )
-            except SerifTypeError:
+            source_kind = dtype.kind
+            target_kind = required_dtype.kind
+            if not (
+                (target_kind is float and source_kind is int)
+                or (target_kind is complex and source_kind in (int, float))
+                or (target_kind is datetime and source_kind is date)
+            ):
                 raise SerifValueError(
                     f"fillna: value {value!r} "
                     f"(type {type(value).__name__}) cannot be used with "
                     f"{dtype.kind.__name__} vector. Promotion not supported."
                 )
+            return Vector._from_iterable_known_dtype(
+                (
+                    value if item is None else validate_scalar(item, required_dtype)
+                    for item in vector._storage
+                ),
+                required_dtype,
+                name=vector._name,
+            )
 
     new_nullable = value is None and (
         vector._dtype.nullable if vector._dtype is not None else True

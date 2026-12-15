@@ -39,6 +39,7 @@ from itertools import repeat
 from typing import Any
 from typing import Iterator
 from collections.abc import Iterable
+from .dtype import exact_numeric_promotion
 from .nullable import BitMask
 from .nullable import _BitMaskBuilder
 
@@ -70,6 +71,8 @@ class ArrayStorage:
         validity = _BitMaskBuilder()
         for val in values:
             is_null = val is None
+            if typecode == 'd' and isinstance(val, int):
+                val = exact_numeric_promotion(val, float)
             data.append(0 if is_null else val)
             validity.append(is_null)
         return cls(data, validity.finish())
@@ -953,6 +956,11 @@ def storage_from_dense_materialized(values, kind):
             # Python integers remain exact when they do not fit int64.
             return TupleStorage.from_iterable(values)
     if kind is float:
+        # array('d') silently rounds integers. Validate only after the
+        # complete input has resolved to float, never an intermediate kind.
+        for value in values:
+            if type(value) is not float and isinstance(value, int):
+                exact_numeric_promotion(value, float)
         return ArrayStorage(array('d', values))
     raise TypeError(f"unsupported dense storage kind: {kind!r}")
 
@@ -968,6 +976,12 @@ def storage_from_known_iterable(values, kind):
             values,
             typecode='d',
             nullable=True,
+        )
+    if kind is complex:
+        return TupleStorage.from_iterable(
+            exact_numeric_promotion(value, complex)
+            if isinstance(value, int) else complex(value) if value is not None else None
+            for value in values
         )
     if kind is str:
         return StringStorage.from_iterable(values)
@@ -996,6 +1010,8 @@ def storage_from_repeated(value, kind, length):
         if -2**63 <= value < 2**63:
             return ArrayStorage(array('q', [value]) * length)
     elif kind is float:
+        if isinstance(value, int):
+            value = exact_numeric_promotion(value, float)
         return ArrayStorage(array('d', [value]) * length)
     elif kind is str:
         encoded = value.encode('utf-8')

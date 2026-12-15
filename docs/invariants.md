@@ -9,13 +9,39 @@ All elements share a single Python-native kind. The common kinds are
 `bytes` are also supported.
 
 Untyped construction infers one dtype from the complete input. Compatible
-Python numeric kinds promote normally; incompatible mixed kinds infer
+Python numeric kinds promote when exact. Incompatible mixed kinds infer
 `object`. Users may also opt out of typed operations explicitly with
 `v.to_object()`.
 
 An explicit or established non-object dtype is a constraint. Incompatible
 values raise instead of silently degrading the Vector to `object`. There is
-no implicit coercion except Python-standard numeric promotion.
+implicit numeric promotion only when the stored values survive exactly.
+
+### Integer precision during storage
+
+An integer must be exactly representable when stored as a float or the real
+part of a complex number. Otherwise Serif raises `SerifValueError`. This
+applies to inferred and declared schemas, including mixed numeric CSV
+columns. The final schema determines what needs checking. An object column
+can keep the original Python integer alongside a float.
+
+```python
+from serif import Vector
+
+n = 2**53 + 1
+v = Vector([n, 1])
+v[1] = 1.5                     # raises, v still contains [n, 1]
+Vector([2**60, 1.5])           # succeeds, this power of two fits exactly
+Vector([n, 1.5], dtype=object) # preserves both original values
+Vector([n]).cast(float)        # explicitly permits rounding to 2**53
+```
+
+On assignment, both incoming and retained values must fit. Replacing the
+large integer itself with a float is fine when all remaining integers fit.
+An explicit schema such as `dtype=float` still enforces exact storage.
+Use `.cast(float)` or `.cast(complex)` to request conversion with rounding.
+Python arithmetic and floating-point reductions retain their own rounding
+rules. Batch edits retain their documented partial progress.
 
 ## 2. A Table is a list of column vectors
 A table is:

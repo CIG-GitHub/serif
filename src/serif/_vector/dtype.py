@@ -15,6 +15,7 @@ from typing import Optional
 from typing import Type
 
 from ..errors import SerifTypeError
+from ..errors import SerifValueError
 
 
 Schema = namedtuple('Schema', ['kind', 'nullable'])
@@ -173,6 +174,29 @@ def infer_dtype(values: Iterable[Any]) -> Schema:
     return schema
 
 
+def exact_numeric_promotion(value, kind):
+    """Convert to float or complex only if the integer survives exactly."""
+    # Inference also recognizes integer subclasses such as IntEnum.
+    integer = int.__int__(value)
+    try:
+        converted = kind(value)
+    except OverflowError:
+        pass
+    else:
+        # Python compares a float and an int without rounding the int first.
+        if converted.real == integer:
+            return converted
+
+    # Avoid rendering arbitrary-size integers beyond Python's digit limit.
+    bits = integer.bit_length()
+    label = str(integer) if bits <= 128 else f"<{bits}-bit int>"
+    raise SerifValueError(
+        f"Cannot represent integer {label} exactly as {kind.__name__}. "
+        f"Use object storage to preserve it or explicitly cast to "
+        f"{kind.__name__} if rounding is intended."
+    )
+
+
 def validate_scalar(value: Any, dtype: Schema) -> Any:
     """Validate (and possibly coerce) a scalar before writing into a vector."""
     if value is None:
@@ -187,11 +211,13 @@ def validate_scalar(value: Any, dtype: Schema) -> Any:
     if vtype is dtype.kind:
         return value
 
-    if dtype.kind is float and vtype in (int, bool):
+    if vtype is int and dtype.kind in (float, complex):
+        return exact_numeric_promotion(value, dtype.kind)
+    if dtype.kind is float and vtype is bool:
         return float(value)
     if dtype.kind is int and vtype is bool:
         return int(value)
-    if dtype.kind is complex and vtype in (int, float, bool):
+    if dtype.kind is complex and vtype in (float, bool):
         return complex(value)
 
     if dtype.kind is datetime and vtype is date:

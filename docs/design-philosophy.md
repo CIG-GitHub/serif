@@ -57,11 +57,12 @@ The goal is not to redefine Python, but to inherit its behaviors where they make
 Ambiguity leads to bugs. Serif avoids “cleverness” that conceals meaning.
 
 - Untyped construction infers one schema from the complete input; compatible
-  Python numeric kinds promote normally, and incompatible mixed kinds infer
+  Python numeric kinds promote when exact, and incompatible mixed kinds infer
   `object`.
 - An explicit or established schema is a constraint. Incompatible values
   raise instead of silently degrading it.
-- No silent coercions except Python-standard numeric promotions.
+- [Implicit numeric promotion](invariants.md#integer-precision-during-storage)
+  must preserve the stored values. Explicit casts can round.
 - Column names map directly to columns, and nothing else.
 - Masking is always explicit.
 - Indexing rules are strict, predictable, and documented.

@@ -4,6 +4,10 @@
 
 ### Breaking Changes
 
+- Implicit integer promotion to float or complex storage now raises
+  `SerifValueError` if it would round an integer. This includes edits to
+  other positions in the same vector. Use `dtype=object` to retain mixed
+  Python values or `.cast(float)` to request rounding explicitly.
 - `all()` and `any()` now skip nulls and reduce the known values, like
   `sum()` and every other reduction, instead of folding with Kleene logic.
   `Vector([True, None]).all()` is now `True` (was `None`), and
