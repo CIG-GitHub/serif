@@ -2,7 +2,8 @@
 
 import builtins as _builtins
 import math
-from itertools import chain
+
+from ..storage import ArrayStorage
 
 
 def max_(storage):
@@ -24,27 +25,27 @@ def last(storage):
     return storage[n - 1] if n else None
 
 
-def sum_(storage, kind):
-    values = (value for value in storage if value is not None)
-    if kind is not float:
-        return _builtins.sum(values)
+def _known_values(storage):
+    # Let Python's reducers consume the native array directly when every
+    # lane is valid. Masked arrays contain placeholders for missing values.
+    if isinstance(storage, ArrayStorage) and storage._mask is None:
+        return storage._data
+    return (value for value in storage if value is not None)
 
-    first_value = next(values, None)
-    if first_value is None:
-        return 0.0
-    try:
-        return math.fsum(chain((first_value,), values))
-    except (OverflowError, ValueError):
-        # math.fsum rejects mixtures such as +inf and -inf. Preserve
-        # Python's non-finite behavior while finite sums remain stable.
-        return _builtins.sum(
-            value for value in storage if value is not None
-        )
+
+def sum_(storage, kind):
+    if kind is float:
+        try:
+            return fsum(storage)
+        except (OverflowError, ValueError):
+            # Ordinary sum preserves the existing non-finite fallback.
+            pass
+    return _builtins.sum(_known_values(storage))
 
 
 def fsum(storage):
     """Return math.fsum over the known values, including its strict errors."""
-    return math.fsum(value for value in storage if value is not None)
+    return math.fsum(_known_values(storage))
 
 
 def prod(storage, kind):

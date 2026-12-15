@@ -102,7 +102,10 @@ This includes:
 - and table-column alignment.
 
 Serif preserves semantics consistently regardless of scale.  
-Performance optimizations should not introduce semantic differences.
+Performance optimizations must preserve the operation's contract.
+For [floating-point reductions](invariants.md#15-floating-point-reductions),
+the contract allows rounding differences from the choice of algorithm.
+Callers can request Python's high-accuracy summation with `v.math.fsum()`.
 
 ---
 

@@ -40,11 +40,13 @@ t
 pip install serif
 ```
 
-Serif has no required runtime dependencies. Its pure-Python implementation
-defines the semantics; optional accelerators improve performance without
-changing behavior.
+Serif has no required runtime dependencies. Pure Python defines the
+semantics. Optional Rust, NumPy and PyArrow accelerators must preserve
+that contract or fall back to Python.
 
-NumPy and PyArrow are used when available, but only when they preserve the same Python values and behavior. Otherwise, Serif falls back to pure Python.
+[Ordinary floating-point reductions](docs/invariants.md#15-floating-point-reductions)
+may round differently across backends. With severe cancellation the difference
+can be large. Use `v.math.fsum()` for Python's high-accuracy summation.
 
 ```bash
 pip install "serif[numpy]"

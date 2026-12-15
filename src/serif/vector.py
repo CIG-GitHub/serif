@@ -517,6 +517,10 @@ class Vector():
         return _reductions.last(self)
 
     def sum(self):
+        """Sum known values. Float rounding may vary by backend.
+
+        Use v.math.fsum() for Python's high-accuracy float summation.
+        """
         return _reductions.sum(self)
 
     def constant(self, value, *, dtype=None, nullable=None):

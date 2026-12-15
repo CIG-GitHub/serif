@@ -136,9 +136,10 @@ original data, while the calculation summarizes only complete observations.
 
 `v.mean()` aliases `v.stats.mean()` and `v.std()` aliases the sample
 `v.stats.stdev()`. Use `v.stats.pstdev()` when the observations are the entire
-population. NumPy may accelerate fixed-width statistics; discrete results
-retain exact Python semantics, while floating reductions can differ in their
-last bits because reduction order is not numerically associative.
+population. NumPy may accelerate fixed-width statistics. All paths reduce
+the same known values. [Floating-point reductions](invariants.md#15-floating-point-reductions)
+may differ substantially under cancellation. For a high-accuracy sum of
+the known values, use `v.math.fsum()`.
 
 ### `all()` / `any()`: reduce the known values
 

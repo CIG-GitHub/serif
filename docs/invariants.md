@@ -107,3 +107,33 @@ are computed from the join operation even when it emits no row pairs.
 An empty custom aggregation whose result dtype cannot be derived statically
 retains its declared column with an unresolved schema instead of dropping it.
 
+## 15. Floating-point reductions
+
+Ordinary floating-point reductions such as `sum()` and `mean()` may use
+different numerical algorithms and evaluation orders across backends.
+Floating-point addition rounds intermediate results. When large terms
+cancel, rounding can erase most of the answer.
+
+```python
+from serif import Vector
+
+v = Vector([1e16, 1.0, -1e16] * 10_000)
+v.sum()        # Backend-dependent. One NumPy run returned 476.0.
+v.math.fsum()  # 10000.0
+```
+
+The exact sum of each triple is 1. Adding 1 to 1e16 in binary64 rounds
+back to 1e16. Subtracting 1e16 then leaves zero. Grouping the additions
+differently can recover some or all of those ones. No fixed number of
+matching digits is guaranteed for ordinary reductions.
+
+For high-accuracy summation, `v.math.fsum()` follows Python's
+`math.fsum` over the non-null values in input order, including its
+errors, regardless of installed accelerators. For example, opposite
+infinities raise `ValueError` there.
+
+This exception covers rounding from floating-point reduction algorithms
+only. Backends must still preserve the selected values, null rules, result
+types, empty identities, exact integer sums and errors unrelated to
+rounding. It grants no permission to change stored values or silently
+narrow inputs.

@@ -107,3 +107,16 @@ def test_math_reductions_work_as_bound_grouped_aggregations():
     }
     assert list(result.fsum) == [6.0, 10.0]
     assert list(result.gcd) == [6, 10]
+
+
+@pytest.mark.parametrize("gap", [[], [None]])
+def test_explicit_fsum_retains_small_terms_under_cancellation(gap):
+    values = ([1e16, 1.0] + gap + [-1e16]) * 10_000
+    result = Vector(values).math.fsum()
+    assert result == math.fsum(x for x in values if x is not None) == 10_000.0
+    assert type(result) is float
+
+
+def test_explicit_fsum_preserves_intermediate_overflow():
+    with pytest.raises(OverflowError):
+        Vector([1e308, 1e308, -1e308]).math.fsum()
