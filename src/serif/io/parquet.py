@@ -1096,21 +1096,17 @@ def _col_parquet_type(col, col_name: str):
         else:
             # TupleStorage: infer scale and precision without retaining a
             # second full-column collection of the existing Decimal objects.
+            # Both are maxima over the known values, folded from their
+            # identities (scale 0, precision 1). With no known values (zero
+            # rows, or all None) the identity is the answer: decimal(1, 0).
+            # No stored value depends on it, so there is nothing to refuse.
             scale = 0
-            found_value = False
             for value in st:
                 if value is None:
                     continue
-                found_value = True
                 exponent = value.as_tuple().exponent
                 if exponent < 0:
                     scale = max(scale, -exponent)
-
-            if not found_value:
-                raise SerifTypeError(
-                    f"Column '{col_name}': empty Decimal column has no values "
-                    "to determine scale and precision from."
-                )
 
             # Digits needed: significant digits + any extra scale padding
             precision = 1

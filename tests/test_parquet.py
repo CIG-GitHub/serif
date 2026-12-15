@@ -1219,6 +1219,44 @@ class TestWriterCharacterization:
         assert result['amount']._storage._precision == 5
 
     @pytest.mark.parametrize(
+        'vector_factory,expected',
+        [
+            pytest.param(
+                lambda: Vector([], dtype=Decimal),
+                [],
+                id='zero-rows',
+            ),
+            pytest.param(
+                lambda: Vector([None, None, None],
+                               dtype=Schema(Decimal, True)),
+                [None, None, None],
+                id='all-none',
+            ),
+        ],
+    )
+    def test_decimal_with_no_known_values_writes_as_decimal_1_0(
+            self, vector_factory, expected):
+        # Scale and precision are maxima over the known values, folded from
+        # their identities (0 and 1). With no known values the identity is
+        # the answer; no stored value depends on it.
+        vector = vector_factory()
+        result = roundtrip(Table({'amount': vector}))
+
+        assert list(result['amount']) == expected
+        assert result['amount'].schema() == vector.schema()
+        assert type(result['amount']._storage) is DecimalStorage
+        assert result['amount']._storage._scale == 0
+        assert result['amount']._storage._precision == 1
+
+    def test_decimal_with_no_known_values_does_not_warn(self, tmp_path):
+        import warnings
+        vector = Vector([None, None], dtype=Schema(Decimal, True))
+        with warnings.catch_warnings():
+            warnings.simplefilter('error')
+            Table({'amount': vector}).to_parquet(
+                str(tmp_path / 'amount.parquet'))
+
+    @pytest.mark.parametrize(
         'table_factory,error_type,message',
         [
             pytest.param(
@@ -1226,14 +1264,6 @@ class TestWriterCharacterization:
                 SerifTypeError,
                 'cannot write untyped',
                 id='untyped-empty-column',
-            ),
-            pytest.param(
-                lambda: Table({
-                    'empty': Vector([], dtype=Decimal),
-                }),
-                SerifTypeError,
-                'empty Decimal column',
-                id='decimal-empty-without-scale',
             ),
             pytest.param(
                 lambda: Table({'too_wide': [2 ** 63]}),

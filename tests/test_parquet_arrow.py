@@ -279,6 +279,15 @@ def test_conformance_serif_written_null_column():
         os.unlink(path)
 
 
+def test_conformance_decimal_with_no_known_values():
+    from serif._vector.dtype import Schema
+    # Written as decimal(1, 0); both readers must land the same storage.
+    _conform(Table({
+        'amt': Vector([None, None, None], dtype=Schema(Decimal, True)),
+    }))
+    _conform(Table({'amt': Vector([], dtype=Decimal)}))
+
+
 def test_conformance_foreign_null_column():
     _conform_foreign(pa.table({
         'x': pa.array([1, 2, 3], type=pa.int64()),

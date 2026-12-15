@@ -32,6 +32,13 @@
   `Vector([None] * n)`. An object column with any value in it is still
   refused, and a file whose Null column holds a value raises
   `SerifValueError`.
+- `to_parquet()` now writes a `Decimal` column with no known values (zero
+  rows, or None in every row) as `decimal(1, 0)` instead of raising
+  "empty Decimal column has no values to determine scale and precision
+  from". Scale and precision are the largest needed by any known value,
+  starting from 0 and 1, so with no values those starting points are the
+  answer. No stored value depends on them. After a round trip the column
+  shows as `Decimal(1,0)` where it showed as `Decimal`.
 - The built-in Parquet reader (used when PyArrow is not installed) now
   checks the sizes and counts a file declares before trusting them, so a
   small malformed file raises `SerifValueError` promptly instead of
