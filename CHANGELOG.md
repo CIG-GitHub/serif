@@ -19,6 +19,13 @@
 - `on_empty=` is replaced by `warn_on_empty=True/False`, which only turns
   the warning off and no longer chooses the result. It accepts only
   `True` or `False`.
+- Column dot names now collapse runs of underscores, like any other run of
+  separators: `a__b`, `a _ b` and `a - b` all become `.a_b` (`a__b` used
+  to stay `.a__b`). A column named `total__abc` is now `t.total_abc`;
+  `t['total__abc']` still works. Because no dot name contains `__` any
+  more, the trailing `_` that names shaped like `<name>__<digits>` used to
+  get is gone: a column named `x__1` is now `.x_1` (was `.x__1_`), and
+  `<name>__<position>` belongs only to duplicate-column accessors.
 
 ### Fixed
 
