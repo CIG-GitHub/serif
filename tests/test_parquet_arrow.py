@@ -267,6 +267,49 @@ def test_conformance_widened_int_and_float_types():
     }))
 
 
+def test_conformance_serif_written_null_column():
+    path = _write(Table({'n': [1, None, 3], 'b': [None, None, None]}))
+    try:
+        # Other tools see serif's all-None column as Parquet Null.
+        assert pq.read_schema(path).field('b').type == pa.null()
+        arrow_t = _arrow.try_read(path)
+        _assert_identical(_read_pure(path), arrow_t)
+        assert arrow_t['b'].schema() == Vector([None, None, None]).schema()
+    finally:
+        os.unlink(path)
+
+
+def test_conformance_decimal_with_no_known_values():
+    from serif._vector.dtype import Schema
+    # Written as decimal(1, 0); both readers must land the same storage.
+    _conform(Table({
+        'amt': Vector([None, None, None], dtype=Schema(Decimal, True)),
+    }))
+    _conform(Table({'amt': Vector([], dtype=Decimal)}))
+
+
+def test_conformance_foreign_null_column():
+    _conform_foreign(pa.table({
+        'x': pa.array([1, 2, 3], type=pa.int64()),
+        'nothing': pa.nulls(3),
+    }))
+
+
+def test_projected_arrow_batches_of_null_column_filter_by_mask():
+    path = tempfile.mktemp(suffix='.parquet')
+    pq.write_table(pa.table({
+        'a': [1, 2, 3, 4, 5, 6],
+        'nothing': pa.nulls(6),
+    }), path, row_group_size=2)
+    try:
+        source = parquet_mod.read_parquet(path)
+        selected = source[source.a > 3]
+        assert list(selected.nothing) == [None, None, None]
+        assert selected.nothing.schema() == Vector([None]).schema()
+    finally:
+        os.unlink(path)
+
+
 def test_conformance_large_string():
     _conform_foreign(pa.table({
         's': pa.array(['alice', None, '日本語 🎉', ''], type=pa.large_string()),

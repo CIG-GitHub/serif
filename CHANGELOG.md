@@ -19,9 +19,33 @@
 - `on_empty=` is replaced by `warn_on_empty=True/False`, which only turns
   the warning off and no longer chooses the result. It accepts only
   `True` or `False`.
+- Column dot names now collapse runs of underscores, like any other run of
+  separators: `a__b`, `a _ b` and `a - b` all become `.a_b` (`a__b` used
+  to stay `.a__b`). A column named `total__abc` is now `t.total_abc`;
+  `t['total__abc']` still works. Because no dot name contains `__` any
+  more, the trailing `_` that names shaped like `<name>__<digits>` used to
+  get is gone: a column named `x__1` is now `.x_1` (was `.x__1_`), and
+  `<name>__<position>` belongs only to duplicate-column accessors.
 
 ### Fixed
 
+- `to_parquet()` now writes a column that is None in every row. Such a
+  column has no value to type it, so it infers as `object`, and the writer
+  used to refuse it as a mixed-type column. It is now written as Parquet's
+  Null logical type (OPTIONAL INT32, no value bytes), the same way pyarrow
+  and DuckDB write an all-null column. Both Parquet readers, the built-in
+  one and the PyArrow path, now read Null columns, whether serif or
+  another tool wrote them, as all-None `object` columns, the same as
+  `Vector([None] * n)`. An object column with any value in it is still
+  refused, and a file whose Null column holds a value raises
+  `SerifValueError`.
+- `to_parquet()` now writes a `Decimal` column with no known values (zero
+  rows, or None in every row) as `decimal(1, 0)` instead of raising
+  "empty Decimal column has no values to determine scale and precision
+  from". Scale and precision are the largest needed by any known value,
+  starting from 0 and 1, so with no values those starting points are the
+  answer. No stored value depends on them. After a round trip the column
+  shows as `Decimal(1,0)` where it showed as `Decimal`.
 - The built-in Parquet reader (used when PyArrow is not installed) now
   checks the sizes and counts a file declares before trusting them, so a
   small malformed file raises `SerifValueError` promptly instead of
