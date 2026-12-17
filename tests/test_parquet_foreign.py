@@ -313,7 +313,7 @@ def test_uint64_converted_type_raises(tmp_path):
 # the reader would surface them as raw physical values.
 # ---------------------------------------------------------------------------
 
-def _leaf_with_logical_type(name, phys, lt_fid, ts_unit=None):
+def _leaf_with_logical_type(name, phys, lt_fid, ts_unit=None, adjusted=False):
     """SchemaElement annotated ONLY via logicalType — no converted_type."""
     w = _ThriftWriter()
     w.i32(1, phys)
@@ -322,7 +322,7 @@ def _leaf_with_logical_type(name, phys, lt_fid, ts_unit=None):
     lt = _ThriftWriter()
     if ts_unit is not None:
         ts = _ThriftWriter()
-        ts.bool_(1, True)                # isAdjustedToUTC
+        ts.bool_(1, adjusted)            # isAdjustedToUTC
         unit = _ThriftWriter()
         unit.struct(ts_unit, b'\x00')    # TimeUnit union: empty struct at fid=unit
         ts.struct(2, unit.stop())
@@ -342,6 +342,15 @@ def test_logical_timestamp_micros_reads_as_datetime(tmp_path):
                         page_body=array('q', [us]).tobytes(), schema_leaf=leaf)
     t = read_parquet(str(p))
     assert list(t['x']) == [dt]
+
+
+def test_adjusted_timestamp_raises(tmp_path):
+    leaf = _leaf_with_logical_type('x', _T_INT64, 8, ts_unit=2, adjusted=True)
+    path = tmp_path / "instant.parquet"
+    _single_column_file(path, phys=_T_INT64, num_values=1,
+                        page_body=array('q', [1]).tobytes(), schema_leaf=leaf)
+    with pytest.raises(SerifTypeError, match="UTC-adjusted"):
+        read_parquet(str(path))
 
 
 def test_logical_timestamp_nanos_raises(tmp_path):

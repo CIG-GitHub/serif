@@ -4,6 +4,10 @@
 
 ### Breaking Changes
 
+- Parquet rejects timezone-aware datetimes, fold=1 and UTC-adjusted
+  logical timestamps. New naive timestamps explicitly carry local time
+  semantics. Legacy converted-type-only files keep their existing reading.
+- Empty grouped results reject known vector transforms as scalar reducers.
 - Empty vectors report shape `(0,)` and display their dtype. Columns without
   a schema display as `untyped`. String values are quoted and escaped,
   finite floats retain round-trip precision, and odd preview limits show
@@ -49,6 +53,10 @@
 
 ### Fixed
 
+- Boolean arithmetic, complex absolute values and value-dependent powers
+  preserve Python numeric results. Negating the minimum int64 widens safely.
+- Decimal128 reads and writes retain all 38 supported digits independently
+  of the active Decimal precision. See [the audit](docs/doctrine-audit.md).
 - Group keys and positional picks preserve known schemas across empty
   and populated groups. Clarified that `first()` and `last()` keep nulls.
 - Multi-column batch writes capture their mask, position vector and source

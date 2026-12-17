@@ -324,6 +324,16 @@ def apply_aggregations(
                     f"{len(source)} != table length {nrows}"
                 )
 
+            # A known transform violates the scalar contract even when
+            # no groups exist to run the usual result check.
+            if accessor_name is None and method_name in {
+                "unique", "sort_by", "dropna", "is_na", "copy", "to_object",
+                "cast", "fillna", "coalesce", "is_in", "is_type", "alias",
+            }:
+                raise SerifTypeError(
+                    f"{function_name}() is flat-only. {method_name}() "
+                    "returns a vector, not a scalar."
+                )
             if source.ndims() == 2:
                 if not allow_blocks:
                     raise SerifTypeError(

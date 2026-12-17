@@ -524,6 +524,34 @@ class StringStorage:
 # DecimalStorage — Arrow-format 16-byte big-endian decimal buffer
 # ---------------------------------------------------------------------------
 
+def decimal_coefficient(value, scale, *, round_to_scale=False):
+    """Shift a decimal exactly without consulting the ambient context."""
+    from decimal import Decimal, ROUND_HALF_EVEN
+    from ..errors import SerifValueError
+
+    if not value.is_finite():
+        raise SerifValueError("Decimal storage requires a finite value")
+    if value.is_zero():
+        return 0
+    sign, digits, exponent = value.as_tuple()
+    shift = exponent + scale
+    if len(digits) + shift > 38:
+        raise OverflowError("Decimal too big for decimal128")
+    shifted = Decimal((sign, digits, shift))
+    if round_to_scale:
+        shifted = shifted.to_integral_value(rounding=ROUND_HALF_EVEN)
+    if shifted != int(shifted):
+        raise SerifValueError("Decimal cannot be represented at the requested scale")
+    return int(shifted)
+
+
+def _decimal_value(coefficient, scale):
+    from decimal import Decimal
+
+    sign, digits, _ = Decimal(coefficient).as_tuple()
+    return Decimal((sign, digits, -scale))
+
+
 class DecimalStorage:
     """
     Fixed-width 16-byte big-endian decimal storage (decimal128).
@@ -561,22 +589,20 @@ class DecimalStorage:
         """
         Build from an iterable of Decimal | None with a fixed scale.
 
-        Each value is shifted to `scale` decimal places (ROUND_HALF_EVEN).
+        Explicit fixed-scale conversion uses ROUND_HALF_EVEN.
         Null positions store a 16-byte zero sentinel.
         """
-        from decimal import Decimal, ROUND_HALF_EVEN
         buf        = bytearray()
         validity   = _BitMaskBuilder()
-        multiplier = Decimal(10) ** scale
 
         for val in values:
             is_null = val is None
             if is_null:
                 buf.extend(b'\x00' * 16)
             else:
-                unscaled = int(
-                    (val * multiplier).to_integral_value(rounding=ROUND_HALF_EVEN)
-                )
+                unscaled = decimal_coefficient(val, scale, round_to_scale=True)
+                if abs(unscaled) >= 10 ** precision:
+                    raise OverflowError("Decimal too big for declared precision")
                 buf.extend(unscaled.to_bytes(16, 'big', signed=True))
             validity.append(is_null)
 
@@ -609,12 +635,10 @@ class DecimalStorage:
             raise IndexError('decimal index out of range')
         if self._mask is not None and self._mask.is_null(idx):
             return None
-        from decimal import Decimal
         unscaled = int.from_bytes(self._buf[idx * 16:(idx + 1) * 16], 'big', signed=True)
-        return Decimal(unscaled).scaleb(-self._scale)
+        return _decimal_value(unscaled, self._scale)
 
     def __iter__(self):
-        from decimal import Decimal
         scale = self._scale
         mask  = self._mask
         buf   = self._buf
@@ -624,7 +648,7 @@ class DecimalStorage:
                 yield None
             else:
                 unscaled = int.from_bytes(buf[i * 16:(i + 1) * 16], 'big', signed=True)
-                yield Decimal(unscaled).scaleb(-scale)
+                yield _decimal_value(unscaled, scale)
 
     def is_null(self, idx: int) -> bool:
         return self._mask is not None and self._mask.is_null(idx)

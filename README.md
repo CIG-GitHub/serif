@@ -119,8 +119,8 @@ sales.aggregate(
 )
 # customer  total      n
 # [str]     [int]  [int]
-# A           250      2
-# B           200      1
+# 'A'         250      2
+# 'B'         200      1
 #
 # 2×3 table <int, str>
 ```
@@ -131,9 +131,9 @@ sales.aggregate(
 from serif import read_csv, read_parquet
 
 t = read_csv("sales.csv")        # types inferred, headers sanitized for dot access
-t.to_parquet("sales.parquet")    # ints, dates, and nulls arrive intact
+t.to_parquet("sales.parquet")    # sales.csv has integer id and amount columns
 u = read_parquet("sales.parquet")
-recent = u[u.date >= cutoff]      # remaining columns load through this mask
+large_sales = u[u.amount >= 100]      # remaining columns load through this mask
 ```
 
 `read_csv` trims data fields, maps blank values to `None` and infers numbers.

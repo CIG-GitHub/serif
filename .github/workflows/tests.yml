@@ -58,6 +58,21 @@ jobs:
             extras: dev,numpy,pyarrow
             pins: ""
             rust: "off"
+          - python-version: "3.14"
+            accelerators: pure Python
+            extras: dev
+            pins: ""
+            rust: "off"
+          - python-version: "3.14"
+            accelerators: Rust + NumPy
+            extras: dev,numpy
+            pins: ""
+            rust: required
+          - python-version: "3.14"
+            accelerators: Rust + Arrow
+            extras: dev,pyarrow
+            pins: ""
+            rust: required
           - python-version: "3.10"
             accelerators: Rust only
             extras: dev
@@ -111,6 +126,8 @@ jobs:
             'Arrow only': (False, True, False),
             'NumPy + Arrow': (True, True, False),
             'Rust only': (False, False, True),
+            'Rust + NumPy': (True, False, True),
+            'Rust + Arrow': (False, True, True),
             'Rust + NumPy + Arrow': (True, True, True),
         }[mode]
         actual = (
