@@ -1,5 +1,6 @@
 """Row-aware Table transforms and composition."""
 
+from .._validation import require_table_shape
 from ..errors import SerifValueError
 from .._vector.selection import take_storage
 from ..vector import Vector
@@ -76,6 +77,7 @@ def concatenate(table, other):
             )
         ))
 
+    require_table_shape(1, len(left_columns))
     if len(left_columns) != len(other):
         raise SerifValueError(
             f"Column count mismatch: {len(left_columns)} != {len(other)}"

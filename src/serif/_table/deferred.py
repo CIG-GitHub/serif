@@ -186,7 +186,7 @@ class MaskedTable(Table):
             if isinstance(key, str):
                 return self._gather_column(
                     _columns.resolve_column_key(self._captured, key, self._column_map))
-            if isinstance(key, tuple) and all(isinstance(k, str) for k in key):
+            if isinstance(key, tuple) and key and all(isinstance(k, str) for k in key):
                 # Multi-column selection: gather only the named columns.
                 # Table() copies each (O(1) share), same as the eager path.
                 return Table([self[col_name] for col_name in key])

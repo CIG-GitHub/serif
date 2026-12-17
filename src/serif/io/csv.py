@@ -7,6 +7,7 @@ from typing import TextIO
 from .._vector.dtype import Schema
 from .._vector.dtype import promote_kinds
 from .._vector.storage import storage_from_known_iterable
+from .._validation import require_table_shape
 from ..errors import SerifValueError
 
 
@@ -77,8 +78,12 @@ def _read_csv_from_file(file_obj: TextIO, *, delimiter: str, has_header: bool):
         has_data = True
 
     num_cols = len(header)
+    if has_data:
+        require_table_shape(1, num_cols)
 
     for row_num, row in enumerate(reader, start=2):
+        if not num_cols:
+            require_table_shape(1, num_cols)
         row_width = len(row)
         if row_width > num_cols:
             raise SerifValueError(

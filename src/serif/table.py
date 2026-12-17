@@ -1,3 +1,4 @@
+from ._validation import require_table_shape
 from .vector import Vector
 from ._table import aggregation as _aggregation
 from ._table import coalesce as _coalesce
@@ -52,6 +53,7 @@ class Table(Vector):
         ):
             inner_lengths = [len(row) for row in initial]
             if len(set(inner_lengths)) == 1:
+                require_table_shape(len(initial), len(initial[0]))
                 # Uniform inner lengths → treat as row-major, transpose to columns
                 initial = [Vector(list(col)) for col in zip(*initial)]
             else:

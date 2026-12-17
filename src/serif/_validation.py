@@ -36,3 +36,12 @@ def claim_target(seen, index, axis):
             f"Repeated {axis} {index}. Select each destination only once per statement."
         )
     seen.add(index)
+
+
+def require_table_shape(rows, columns):
+    """Without any columns the table model cannot retain a positive row count."""
+    if rows and not columns:
+        raise SerifValueError(
+            f"Cannot represent {rows} row(s) with zero columns. "
+            "Keep at least one column to preserve the rows."
+        )

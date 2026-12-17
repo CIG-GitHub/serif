@@ -6,6 +6,7 @@ from weakref import ref
 
 from .._validation import claim_target
 from .._validation import reject_boolean_position
+from .._validation import require_table_shape
 from ..errors import SerifIndexError
 from ..errors import SerifKeyError
 from ..errors import SerifTypeError
@@ -345,6 +346,7 @@ def drop(table, *names):
     kept = [
         column for i, column in enumerate(source_columns) if i not in drop_set
     ]
+    require_table_shape(len(table), len(kept))
     return _table_class()(kept)
 
 

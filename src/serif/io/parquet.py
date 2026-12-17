@@ -41,6 +41,7 @@ from decimal import Decimal as _Decimal, ROUND_HALF_EVEN as _ROUND_HALF_EVEN
 
 from .._execution import DECLINED
 from .._validation import reject_boolean_position
+from .._validation import require_table_shape
 from ..errors import SerifIndexError, SerifTypeError, SerifValueError
 from ..vector import Vector
 from .._vector.nullable import BitMask
@@ -2562,7 +2563,7 @@ class _ParquetTable(_Table):
             if isinstance(key, str):
                 return self._gather_column(
                     _resolve_table_column(self._schema_cols, key, self._column_map))
-            if isinstance(key, tuple) and all(isinstance(k, str) for k in key):
+            if isinstance(key, tuple) and key and all(isinstance(k, str) for k in key):
                 return _Table([self[name] for name in key])
         return _Table.__getitem__(self, key)
 
@@ -2670,6 +2671,7 @@ def _read_parquet_eager(path: str):
     leaf_schemas = [s for s in schema_elems[1:] if s.get('type') is not None]
 
     if not leaf_schemas:
+        require_table_shape(file_meta.get('num_rows', 0), 0)
         return Table(())
 
     # Resolve Python type for each leaf schema element
@@ -2794,6 +2796,7 @@ def read_parquet(path: str):
         if schema.get('type') is not None
     ]
     if not leaf_schemas:
+        require_table_shape(file_meta.get('num_rows', 0), 0)
         return _Table(())
 
     columns = []

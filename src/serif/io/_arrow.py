@@ -138,6 +138,9 @@ def try_read(path):
         return DECLINED
 
     schema  = pf.schema_arrow
+    if not len(schema):
+        # The pure reader checks the footer row count before returning 0x0.
+        return DECLINED
     targets = [_target_type(field.type) for field in schema]
     if any(target is DECLINED for target in targets):
         return DECLINED

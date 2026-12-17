@@ -2,9 +2,9 @@
 
 from .._execution import DECLINED
 from .._vector import Schema
+from .._validation import require_table_shape
 from ..errors import SerifValueError
 from ..vector import Vector
-from . import columns as _columns
 from . import dispatch as _dispatch
 from . import grouping as _grouping
 
@@ -20,15 +20,9 @@ def _bound_grouped_sums(table, groupby, aggregations, nrows):
     if not aggregations:
         return DECLINED
 
-    specifications = (
-        [groupby]
-        if isinstance(groupby, (str, Vector))
-        else groupby
-    )
-    if specifications is None or len(specifications) != 1:
+    if len(groupby) != 1:
         return DECLINED
-
-    group_column = _columns.resolve_column(table, specifications[0])
+    group_column = groupby[0]
     if len(group_column) != nrows:
         raise SerifValueError(
             f"groupby key at index 0 has length {len(group_column)}, "
@@ -63,7 +57,7 @@ def _bound_grouped_sums(table, groupby, aggregations, nrows):
     if result is DECLINED:
         return DECLINED
     keys, columns = result
-    return group_column._name, keys, list(zip(names, columns))
+    return keys, list(zip(names, columns, strict=True))
 
 
 def _wrap_group_key_column(values, source_column, name):
@@ -74,7 +68,7 @@ def _wrap_group_key_column(values, source_column, name):
             name=name,
         )
     schema = source_column.schema()
-    if schema is None or schema.kind is object:
+    if schema is None:
         return Vector(values, name=name)
     return Vector._from_iterable_known_dtype(
         values,
@@ -104,22 +98,27 @@ def aggregate(table, groupby=None, aggregations=None):
 
     # The aggregations dict may be passed as the first positional argument.
     if isinstance(groupby, dict):
+        if aggregations is not None:
+            raise SerifValueError("Provide aggregations only once.")
         aggregations = groupby
         groupby = None
 
     if aggregations is None:
         aggregations = {}
 
-    if groupby is not None:
+    whole_table = groupby is None
+    groupby, key_names = _grouping.plan_keys(
+        table, [] if whole_table else groupby, aggregations, allow_blocks=True
+    )
+    if groupby:
         fast = _bound_grouped_sums(table, groupby, aggregations, nrows)
         if fast is not DECLINED:
-            key_name, (key_schema, key_storage), summed = fast
-            uniquify = _grouping.make_uniquifier()
+            (key_schema, key_storage), summed = fast
             result_columns = [
                 _wrap_group_key_storage(
                     key_storage,
                     key_schema,
-                    uniquify(key_name),
+                    key_names[0],
                 )
             ]
             for aggregation_name, (source_schema, storage) in summed:
@@ -127,14 +126,13 @@ def aggregate(table, groupby=None, aggregations=None):
                     _wrap_group_sum(
                         storage,
                         source_schema,
-                        uniquify(aggregation_name),
+                        aggregation_name,
                     )
                 )
             return Table(result_columns)
 
-    if groupby is None:
+    if whole_table:
         partition_index = {(): list(range(nrows))}
-        groupby = []
     else:
         groupby, partition_index, _ = _grouping.build_partition_index(
             table,
@@ -142,7 +140,6 @@ def aggregate(table, groupby=None, aggregations=None):
         )
 
     group_items = list(partition_index.items())
-    uniquify = _grouping.make_uniquifier()
 
     result_columns = []
     for index, column in enumerate(groupby):
@@ -151,7 +148,7 @@ def aggregate(table, groupby=None, aggregations=None):
             _wrap_group_key_column(
                 values,
                 column,
-                name=uniquify(column._name or "key"),
+                name=key_names[index],
             )
         )
 
@@ -166,7 +163,6 @@ def aggregate(table, groupby=None, aggregations=None):
             infer_empty_schema=True,
         )
         for output_name, output_values, output_schema in outputs:
-            output_name = uniquify(output_name)
             if output_schema is None:
                 result_columns.append(Vector(output_values, name=output_name))
             else:
@@ -178,4 +174,5 @@ def aggregate(table, groupby=None, aggregations=None):
                     )
                 )
 
+    require_table_shape(len(group_items), len(result_columns))
     return Table(result_columns)

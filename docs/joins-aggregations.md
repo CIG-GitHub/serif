@@ -136,7 +136,13 @@ result = t.aggregate(
 # Columns: customer, amount_sum, amount_mean, amount_count
 ```
 
-Output column names are always explicit — whatever keys you provide in `aggregations`.
+`aggregate` and `window` preserve named keys and requested output names.
+Duplicate labels raise `SerifValueError` before callbacks run, even on
+empty input. This includes names formed by adding a block prefix to each
+column label. Choose a distinct name or prefix to resolve a collision.
+Distinct labels that share a dot accessor follow the usual ambiguity rules.
+Only unnamed grouping expressions get generated names (`key`, `key2`, ...).
+These skip labels and dot accessors already requested by the caller.
 
 To aggregate the entire table without grouping, omit `groupby` (or pass `None`):
 

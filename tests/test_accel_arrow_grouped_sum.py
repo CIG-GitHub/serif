@@ -7,6 +7,7 @@ import pytest
 
 pytest.importorskip("pyarrow")
 
+from serif import SerifValueError
 from serif import Table
 from serif import Vector
 from serif._execution import DECLINED
@@ -158,9 +159,11 @@ def test_key_schema_name_and_collision_survive_storage_return():
         Vector([3, 4, 5], name='value'),
     ])
 
-    result = table.aggregate('key', {'key': table.value.sum})
+    with pytest.raises(SerifValueError, match="Duplicate output name"):
+        table.aggregate('key', {'key': table.value.sum})
+    result = table.aggregate('key', {'total': table.value.sum})
 
-    assert result.column_names() == ['key', 'key2']
+    assert result.column_names() == ['key', 'total']
     assert isinstance(result.key._storage, ArrayStorage)
     assert result.key.schema().kind is int
     assert result.key.schema().nullable is True

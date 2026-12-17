@@ -4,6 +4,7 @@ import warnings
 
 from .._validation import reject_boolean_position
 from .._validation import selector_schema
+from .._validation import require_table_shape
 from ..errors import SerifKeyError
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
@@ -63,6 +64,7 @@ def getitem(table, key):
         # unnamed) and a missing name raises SerifKeyError instead of being
         # silently dropped. Table() copies its inputs, so no aliasing.
         Table = _table_class()
+        require_table_shape(len(table), len(key))
         return Table([table[col_name] for col_name in key])
 
     if isinstance(key, tuple):
@@ -119,6 +121,7 @@ def getitem(table, key):
             # Column slice by index
             selected = row_sliced.cols()[col_spec]
             Table = _table_class()
+            require_table_shape(len(row_sliced), len(selected))
             return Table(selected)
         if isinstance(col_spec, str):
             # Single column by name

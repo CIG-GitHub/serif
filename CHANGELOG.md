@@ -4,6 +4,11 @@
 
 ### Breaking Changes
 
+- Results with rows and zero columns now raise `SerifValueError` to avoid
+  silently losing rows, including when projecting away the last column.
+- Grouped aggregations and windows reject duplicate output labels before
+  running callbacks. Only unnamed keys get generated names. Passing two
+  aggregation mappings to `aggregate` also raises.
 - Assignments and renames reject repeated destinations, including aliases
   and equivalent negative indices. Boolean scalars cannot serve as positions
   or slice bounds. Invalid `cols()` arguments now raise. Sort flags and
@@ -36,6 +41,8 @@
 
 ### Fixed
 
+- Group keys and positional picks preserve known schemas across empty
+  and populated groups. Clarified that `first()` and `last()` keep nulls.
 - Multi-column batch writes capture their mask, position vector and source
   vectors before editing. Swapping columns and updating a mask column in
   the same statement now use the original values throughout.

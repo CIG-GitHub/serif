@@ -326,17 +326,11 @@ def test_set_repr_rows_validates_input():
 # aggregate()/window() never emit duplicate column names
 # ---------------------------------------------------------------------------
 
-def test_aggregate_output_name_collision_uniquified():
-    t = Table({'key': [1, 1, 2], 'x': [1, 2, 3]})
-    r = t.aggregate('key', {'key': t.x.sum})
-    assert r.column_names() == ['key', 'key2']
-    assert list(r['key2']) == [3, 3]
-
-
-def test_window_output_name_collision_uniquified():
-    t = Table({'key': [1, 1, 2], 'x': [1, 2, 3]})
-    r = t.window('key', {'key': t.x.sum})
-    assert r.column_names() == ['key', 'key2']
+@pytest.mark.parametrize("method", ["aggregate", "window"])
+def test_explicit_output_name_collision_raises(method):
+    t = Table({"key": [1, 1, 2], "x": [1, 2, 3]})
+    with pytest.raises(SerifValueError, match="Duplicate output name 'key'"):
+        getattr(t, method)("key", {"key": t.x.sum})
 
 
 # ---------------------------------------------------------------------------

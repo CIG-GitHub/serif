@@ -132,6 +132,11 @@ Table — rejects element assignment, column replacement, renames, and
 new, unfrozen objects.
 
 ## 14. Row cardinality does not define table schemas
+
+A positive row count with zero columns raises `SerifValueError`. Returning
+an empty table in that case would lose rows. Group keys and bound
+`first()` and `last()` picks preserve known source schemas, including
+object columns. A pick from empty input can introduce a null.
 Rows determine how many values a Table contains, not which columns exist.
 When an operation produces zero rows, every output column implied by that
 operation remains present with its name, order, and known dtype.
