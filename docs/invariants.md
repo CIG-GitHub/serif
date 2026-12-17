@@ -102,7 +102,9 @@ Sanitized names never affect actual column names.
 - clean alignment  
 - not enough data to reconstruct via eval()  
 
-Human readability > round-trippability.
+String values are quoted and escaped. Missing values and omission markers
+remain unquoted. Finite floats retain enough digits to recover their value.
+The preview is for human inspection. It does not serialize the container.
 
 ## 9. Tables never infer dtypes from rows
 Rows are derived from columns.  

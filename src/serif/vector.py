@@ -126,8 +126,6 @@ class Vector():
 
     @property
     def shape(self):
-        if not self._storage:
-            return tuple()
         return (len(self),)
 
     @property

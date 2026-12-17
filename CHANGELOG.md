@@ -4,6 +4,10 @@
 
 ### Breaking Changes
 
+- Empty vectors report shape `(0,)` and display their dtype. Columns without
+  a schema display as `untyped`. String values are quoted and escaped,
+  finite floats retain round-trip precision, and odd preview limits show
+  the extra head row.
 - `read_csv` now uses strict CSV parsing and rejects inferred floats that
   overflow to infinity or underflow from a nonzero value to zero. The
   `has_header` and `infer` flags require booleans. Use `infer=False` to keep
