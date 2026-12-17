@@ -50,7 +50,7 @@ def getitem(table, key):
     # Handle string indexing for column names
     if isinstance(key, str):
         return table._storage[
-            _columns.resolve_column_key(table._storage, key)
+            _columns.resolve_column_key(table._storage, key, table._column_map)
         ]
 
     # Handle tuple/list of strings for multi-column selection.

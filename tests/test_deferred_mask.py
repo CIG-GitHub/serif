@@ -646,7 +646,9 @@ def test_duplicate_warning_fires_at_source_not_on_defer(tier):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         q = t[Vector([True, False, True])]
-        assert list(q.x) == [1, 3]
+        with pytest.raises(SerifKeyError, match="ambiguous"):
+            _ = q.x
+        assert list(q.x__0) == [1, 3]
         assert list(q.x__1) == [4, 6]
         repr(q)
 

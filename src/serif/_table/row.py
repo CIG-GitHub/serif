@@ -133,7 +133,7 @@ class Row(Vector):
 
     def __getattr__(self, attr):
         # 1. Try column names first (Row behavior)
-        col_idx = self._column_map.get(attr.lower())
+        col_idx = _columns.mapped_column_index(self._column_map, attr, self._columns)
         if col_idx is not None:
             return self._raw_cols[col_idx][self._index]
 
@@ -147,7 +147,7 @@ class Row(Vector):
             return self._raw_cols[key][self._index]
 
         if type(key) is str:
-            col_idx = _columns.resolve_column_key(self._columns, key)
+            col_idx = _columns.resolve_column_key(self._columns, key, self._column_map)
             return self._raw_cols[col_idx][self._index]
 
         # Fallback to standard vector slicing/masking

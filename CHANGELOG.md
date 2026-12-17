@@ -4,6 +4,12 @@
 
 ### Breaking Changes
 
+- Ambiguous column access now raises `SerifKeyError`, including writes
+  and exact names that also identify another column through an alias.
+  For duplicate `x` columns at positions 0 and 1, use `.x__0` and `.x__1`.
+  The positional alias `col0_` now applies only if the first column has
+  no usable name. Use `t.cols(0)` for arbitrary first columns.
+  See [Naming](docs/naming.md#duplicates) for migration examples.
 - Implicit integer promotion to float or complex storage now raises
   `SerifValueError` if it would round an integer. This includes edits to
   other positions in the same vector. Use `dtype=object` to retain mixed

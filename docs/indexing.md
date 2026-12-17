@@ -109,8 +109,10 @@ t['a', 'b', 'c']
 Returns a new Table containing those columns (in order).
 
 **Name resolution:**
-- Full column names are always valid.
-- Disambiguated names are also valid (first occurrence of a duplicate name).
+- A string must identify a single position across original names and aliases.
+- Ambiguous keys raise `SerifKeyError` for reads and writes. Use a position
+  or a unique indexed spelling such as `t['x__0', 'x__1']`.
+  See [Naming](naming.md#duplicates) for literal names like `x__1`.
 - Python passes this as a single tuple key — no conflict with row indexing.
 
 #### Column index selection

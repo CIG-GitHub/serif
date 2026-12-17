@@ -2469,6 +2469,7 @@ class _ParquetSource:
 
 from ..table import Table as _Table
 from .._table.columns import adopt_columns as _adopt_table_columns
+from .._table.columns import mapped_column_index as _mapped_column_index
 from .._table.columns import resolve_column_key as _resolve_table_column
 
 
@@ -2550,9 +2551,7 @@ class _ParquetTable(_Table):
 
     def __getattr__(self, attr):
         if self._mat is None:
-            idx = self._column_map.get(attr)
-            if idx is None:
-                idx = self._column_map.get(attr.lower())
+            idx = _mapped_column_index(self._column_map, attr, self._schema_cols)
             if idx is not None:
                 return self._gather_column(idx)
         return _Table.__getattr__(self, attr)
@@ -2561,7 +2560,7 @@ class _ParquetTable(_Table):
         if self._mat is None:
             if isinstance(key, str):
                 return self._gather_column(
-                    _resolve_table_column(self._schema_cols, key))
+                    _resolve_table_column(self._schema_cols, key, self._column_map))
             if isinstance(key, tuple) and all(isinstance(k, str) for k in key):
                 return _Table([self[name] for name in key])
         return _Table.__getitem__(self, key)

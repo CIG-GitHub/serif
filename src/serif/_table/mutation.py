@@ -125,40 +125,9 @@ def setattr(table, attr, value):
 
     # After initialization, check if setting an existing column
     if table._column_map is not None:
-        col_idx_indexed = _columns.resolve_indexed_attribute(
-            table._storage,
-            attr,
+        col_idx = _columns.mapped_column_index(
+            table._column_map, attr, table._storage
         )
-
-        if col_idx_indexed is not None:
-            # Replace the column at validated index
-            if not isinstance(value, Vector):
-                value = Vector(value)
-            else:
-                # Copy before storing: keeping the caller's object would
-                # alias table state to an external vector (and the rename
-                # below would mutate the caller's vector).
-                value = value.copy()
-
-            if table._storage and len(value) != table._length:
-                raise SerifValueError(
-                    f"Cannot assign column '{attr}': length {len(value)} "
-                    f"!= table length {table._length}"
-                )
-
-            columns = list(table._storage)
-            value._name = table._storage[col_idx_indexed]._name
-            columns[col_idx_indexed] = value
-            _columns.adopt_columns(table, (value,))
-            table._storage = TupleStorage.from_iterable(
-                tuple(columns),
-                nullable=False,
-            )
-            return
-
-        # Regular column lookup by name. Explicit None checks — a column
-        # at index 0 is a valid (falsy) lookup result.
-        col_idx = _columns.mapped_column_index(table._column_map, attr)
         if col_idx is not None:
             # Replace the column in _storage
             if not isinstance(value, Vector):
@@ -241,14 +210,14 @@ def setitem(table, key, value):
         target_indices = [col_spec % n_cols]
     elif isinstance(col_spec, str):
         target_indices = [
-            _columns.resolve_column_key(table._storage, col_spec)
+            _columns.resolve_column_key(table._storage, col_spec, table._column_map)
         ]
     elif isinstance(col_spec, (tuple, list)):
         # Handle list of names/ints
         for column in col_spec:
             if isinstance(column, str):
                 target_indices.append(
-                    _columns.resolve_column_key(table._storage, column)
+                    _columns.resolve_column_key(table._storage, column, table._column_map)
                 )
             elif isinstance(column, bool):
                 raise SerifTypeError("Boolean values are not column indices")

@@ -50,6 +50,8 @@ def _validate_join_keys(table, other, left_on, right_on):
     def get_column(source, column_spec, side_name):
         try:
             return _columns.resolve_column(source, column_spec)
+        except _columns.AmbiguousColumnError:
+            raise
         except (SerifKeyError, ValueError):
             raise _columns.missing_column_error(
                 column_spec if isinstance(column_spec, str) else "column",

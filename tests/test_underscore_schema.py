@@ -88,7 +88,7 @@ def test_duplicate_names_show_disambiguated_accessor():
     with pytest.warns(UserWarning, match="Duplicate column name 'x'"):
         t2 = Table([t.cols()[0], t.cols()[0]])
     out = lines(t2)
-    assert out[0].startswith('.x ')
+    assert out[0].startswith('.x__0 ')
     assert '.x__1' in out[1]
 
 

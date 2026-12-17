@@ -161,7 +161,7 @@ def test_regular_access_still_works():
         'qty': [4, 5, 6]
     })
     
-    # Regular access should return first match
+    # Each bare name identifies exactly one column.
     assert t.total is t._storage[0]
     assert t.qty is t._storage[1]
 

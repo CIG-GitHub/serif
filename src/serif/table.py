@@ -240,11 +240,8 @@ class Table(Vector):
         """Return a NEW Table with columns renamed per {old: new}.
 
         Non-mutating (matches drop / pandas / polars). Keys may be:
-          - a column NAME (str): must match exactly ONE column. A name shared
-            by several columns is ambiguous and raises — rename it by index.
-          - a column INDEX (int): renames the column at that position; the
-            unambiguous way to target one of several same-named columns (and
-            the only way to reach the first of a duplicated name).
+          - a name or alias (str) identifying exactly one column
+          - a zero-based column index (int), including for duplicate names
 
         Renames resolve against the original layout (simultaneous), so
         {'a': 'b', 'b': 'c'} does not cascade. Raises SerifKeyError for a
@@ -258,7 +255,7 @@ class Table(Vector):
         Non-mutating — the original table is unchanged (like rename_columns).
         Names may be passed as varargs or a single
         list/tuple: `t.drop('a')`, `t.drop('a', 'b')`, `t.drop(['a', 'b'])`.
-        Raises SerifKeyError if any name is not a column.
+        Raises SerifKeyError if any name is missing or ambiguous.
         """
         return _columns.drop(self, *names)
 

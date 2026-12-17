@@ -125,31 +125,19 @@ def _format_column(col, max_preview: int | None = None) -> List[str]:
     return [s.ljust(max_len) for s in out]
 
 
-def _compute_headers(cols, col_indices):
+def _compute_headers(cols, col_indices, column_map):
     """Given Table columns and indices, returns display_names, sanitized_names, dtypes."""
     display_names = []
     sanitized_names = []
     dtypes = []
-    seen = set()
-
     for idx in col_indices:
         col = cols[idx]
-
-        # Display name
-        disp = col._name or ""
-        display_names.append(disp)
-
-        # Sanitized dot name
-        if col._name:
-            san = _sanitize_user_name(col._name)
-            if san is None:
-                san = f"col{idx}_"
-            elif san in seen:
-                san = _disambiguate(san, idx)
-            else:
-                seen.add(san)
-        else:
+        display_names.append(col._name or "")
+        san = _sanitize_user_name(col._name) if col._name is not None else None
+        if san is None:
             san = f"col{idx}_"
+        elif isinstance(column_map.get(san), tuple):
+            san = _disambiguate(san, idx)
         sanitized_names.append(san)
 
         dtypes.append(_dtype_str(col))
@@ -289,7 +277,7 @@ class _SchemaView:
             return "# 0×0 table"
 
         shown = min(ncols, self._MAX_COLS)
-        disp, san, _ = _compute_headers(cols, list(range(shown)))
+        disp, san, _ = _compute_headers(cols, range(shown), self._tbl._column_map)
 
         # t._ is the exact view (the footer is deliberately lossy and points
         # here): dtypes carry schema params — Decimal(18,2)?, category(3) —
@@ -512,7 +500,7 @@ def _repr_table(tbl) -> str:
 
     # Headers + dtypes
     disp, san, dtypes_displayed = _compute_headers(
-        metadata_cols, col_indices)
+        metadata_cols, col_indices, tbl._column_map)
 
     # Project only the visible columns from wide deferred tables. When every
     # column is visible, retain the established full-access latch so the source

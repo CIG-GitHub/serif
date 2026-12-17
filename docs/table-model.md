@@ -15,7 +15,8 @@ However built, the table stores columns.
 
 ## 2. Access
 `table[i]` → i-th row (tuple-like)  
-`table['colname']` → first matching column vector  
+`table['colname']` → a unique column vector, or `SerifKeyError` on ambiguity
+
 `table[index]` (int) → row  
 `table[mask]` → filtered table
 

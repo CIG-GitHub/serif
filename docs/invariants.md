@@ -74,9 +74,12 @@ explicitly.
 
 ## 6. Column names do not need to be unique
 Tables may contain repeated names.  
-Dot-access always resolves to the first match.
-
-This is acceptable because explicit column selection by index is always available.
+A name or alias must identify exactly one column before a read or write.
+A literal label cannot override a competing alias. Choosing by column
+order could silently redirect a calculation or an edit after a reorder.
+Ambiguous access raises `SerifKeyError` with candidate labels and positions.
+Use `t.cols(i)`, `t[row, i]`, or the indexed dot accessors shown in `t._`.
+See [Naming](naming.md#duplicates).
 
 ## 7. Sanitized attribute names are purely syntactic sugar
 Dot-access names are derived from column names by a deterministic
