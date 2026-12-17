@@ -59,6 +59,12 @@ Explicit mask vectors are the sanctioned path.
 (Row selection by integer-index lists exists but is discouraged and
 warns — see docs/gotchas.md.)
 
+Boolean scalars cannot stand in for integer positions. Sort flags
+(`reverse`, including each per-key flag, and `na_last`) and join uniqueness
+flags require actual booleans. A single assignment or rename must address
+each [destination](indexing.md#positions-masks-and-repeated-destinations)
+at most once.
+
 ## 4. Math preserves shape
 Elementwise operations require matching lengths.  
 The output length equals the input length.  

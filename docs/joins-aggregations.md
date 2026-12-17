@@ -74,8 +74,9 @@ result = left.inner_join(right,
 
 ### Cardinality Expectations
 
-Joins validate key uniqueness with the `expect_left_unique` and
-`expect_right_unique` flags:
+Joins validate key uniqueness with `expect_left_unique` and
+`expect_right_unique`. Both require Python booleans. Passing a string like
+`"False"` raises `SerifTypeError`, even for empty inputs.
 
 ```python
 result = left.inner_join(right,

@@ -1,5 +1,6 @@
 """Deferred boolean-mask Table coordination."""
 
+from .._validation import reject_boolean_position
 from ..errors import SerifIndexError
 from .._vector.selection import popcount
 from .._vector.storage import TupleStorage
@@ -192,6 +193,7 @@ class MaskedTable(Table):
         return Table.__getitem__(self, key)
 
     def cols(self, key=None):
+        reject_boolean_position(key)
         # Positional single-column access gathers just that column;
         # cols() / cols(slice) return several, so they materialize.
         if self._mat is None and isinstance(key, int):

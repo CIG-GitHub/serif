@@ -40,6 +40,7 @@ from datetime import date as _date, datetime as _datetime, timedelta as _timedel
 from decimal import Decimal as _Decimal, ROUND_HALF_EVEN as _ROUND_HALF_EVEN
 
 from .._execution import DECLINED
+from .._validation import reject_boolean_position
 from ..errors import SerifIndexError, SerifTypeError, SerifValueError
 from ..vector import Vector
 from .._vector.nullable import BitMask
@@ -2566,6 +2567,7 @@ class _ParquetTable(_Table):
         return _Table.__getitem__(self, key)
 
     def cols(self, key=None):
+        reject_boolean_position(key)
         if self._mat is None and isinstance(key, int):
             idx = key if key >= 0 else key + len(self._schema_cols)
             if not 0 <= idx < len(self._schema_cols):

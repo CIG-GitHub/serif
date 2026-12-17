@@ -7,6 +7,7 @@ from .._vector import Schema
 from .._vector import temporal as _temporal
 from .._vector.selection import take_pad_storage
 from .._vector.selection import take_pad_values
+from .._validation import require_bool
 from ..errors import SerifKeyError
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
@@ -221,6 +222,8 @@ def _join(
 ):
     """Shared orchestration for inner, left, and full joins."""
     Table = _table_class()
+    require_bool(expect_left_unique, "expect_left_unique")
+    require_bool(expect_right_unique, "expect_right_unique")
     pairs = _validate_join_keys(table, other, left_on, right_on)
     left_keys = [left_key for left_key, _ in pairs]
     right_keys = [right_key for _, right_key in pairs]

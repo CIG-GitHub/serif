@@ -1,0 +1,38 @@
+"""Shared public argument checks before indexing, mutation or dispatch."""
+
+from .errors import SerifTypeError
+from .errors import SerifValueError
+
+
+def require_bool(value, name):
+    if type(value) is not bool:
+        raise SerifTypeError(f"{name} must be bool, got {type(value).__name__}")
+    return value
+
+
+def reject_boolean_position(key):
+    """Boolean masks are handled separately from individual positions."""
+    if isinstance(key, bool):
+        raise SerifTypeError("Boolean scalars cannot be used as positions")
+    if isinstance(key, slice) and any(
+        isinstance(part, bool) for part in (key.start, key.stop, key.step)
+    ):
+        raise SerifTypeError("Boolean values cannot be used as slice bounds or steps")
+
+
+def selector_schema(vector):
+    schema = vector.schema()
+    if schema is None:
+        raise SerifTypeError(
+            "Selector requires a dtype. Use a bool mask or int positions."
+        )
+    return schema
+
+
+def claim_target(seen, index, axis):
+    """Check a normalized destination before writing to any selected value."""
+    if index in seen:
+        raise SerifValueError(
+            f"Repeated {axis} {index}. Select each destination only once per statement."
+        )
+    seen.add(index)

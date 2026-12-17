@@ -4,6 +4,8 @@ import warnings
 from collections.abc import Iterable
 from weakref import ref
 
+from .._validation import claim_target
+from .._validation import reject_boolean_position
 from ..errors import SerifIndexError
 from ..errors import SerifKeyError
 from ..errors import SerifTypeError
@@ -247,6 +249,7 @@ def get_attribute(table, attr, fallback):
 
 def columns(table, key=None):
     """Return one or more structural columns by position."""
+    reject_boolean_position(key)
     if isinstance(key, int):
         try:
             return table._storage[key]
@@ -257,7 +260,9 @@ def columns(table, key=None):
             ) from None
     if isinstance(key, slice):
         return table._storage.to_tuple()[key]
-    return table._storage.to_tuple()
+    if key is None:
+        return table._storage.to_tuple()
+    raise SerifTypeError("cols() accepts a single integer position or a slice")
 
 
 def column_names(table):
@@ -305,6 +310,7 @@ def rename_columns(table, mapping):
     original_columns = tuple(iter_columns(table))
     copied_columns = [column.copy() for column in original_columns]
 
+    seen = set()
     for key, new_name in mapping.items():
         if isinstance(key, bool):
             raise SerifTypeError(
@@ -318,10 +324,10 @@ def rename_columns(table, mapping):
                     f"Column index {key} out of range "
                     f"(table has {len(copied_columns)} columns)"
                 )
-            copied_columns[key]._name = new_name
-            continue
-
-        index = resolve_column_key(original_columns, key, table._column_map)
+            index = key
+        else:
+            index = resolve_column_key(original_columns, key, table._column_map)
+        claim_target(seen, index, "column")
         copied_columns[index]._name = new_name
 
     return from_columns_nocopy(_table_class(), copied_columns)

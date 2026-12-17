@@ -3,6 +3,8 @@
 import warnings
 
 from .._execution import DECLINED
+from .._validation import reject_boolean_position
+from .._validation import selector_schema
 from ..errors import SerifIndexError
 from ..errors import SerifKeyError
 from ..errors import SerifTypeError
@@ -57,6 +59,7 @@ def _vector_class():
 def getitem(vector, key):
     Vector = _vector_class()
 
+    reject_boolean_position(key)
     if isinstance(key, int):
         try:
             return vector._storage[key]
@@ -76,7 +79,7 @@ def getitem(vector, key):
         return vector[key[0]]
 
     key = vector._check_duplicate(key)
-    if isinstance(key, Vector) and key.schema().kind == bool:
+    if isinstance(key, Vector) and selector_schema(key).kind is bool:
         # A nullable-mask null excludes the row (SQL WHERE semantics).
         if len(vector) != len(key):
             raise SerifValueError(
@@ -99,7 +102,7 @@ def getitem(vector, key):
     # Integer-position collections are supported but discouraged.
     if (
         isinstance(key, Vector)
-        and key.schema().kind == int
+        and selector_schema(key).kind is int
         and not key.schema().nullable
     ):
         if len(vector) > 1000:

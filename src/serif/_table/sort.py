@@ -1,6 +1,7 @@
 """Stable Table sorting and coordinated row permutation."""
 
 from .._execution import DECLINED
+from .._validation import require_bool
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
 from .._vector import dispatch as _vector_dispatch
@@ -98,6 +99,8 @@ def sort_by(table, by, reverse=False, na_last=True):
     """Return a new Table sorted by one or more keys."""
     Table = _table_class()
 
+    require_bool(na_last, "na_last")
+
     # --- 1. Normalize `by` into a list of specs ---
     if isinstance(by, (str, Vector)):
         keys = [by]
@@ -120,7 +123,9 @@ def sort_by(table, by, reverse=False, na_last=True):
                 f"reverse has length {len(reverse)}, but sort keys have "
                 f"length {len(keys)}"
             )
-        rev_flags = [bool(value) for value in reverse]
+        rev_flags = [
+            require_bool(value, f"reverse[{i}]") for i, value in enumerate(reverse)
+        ]
     else:
         raise SerifTypeError(
             "reverse must be bool or sequence[bool], got "

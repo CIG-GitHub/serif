@@ -4,6 +4,10 @@
 
 ### Breaking Changes
 
+- Assignments and renames reject repeated destinations, including aliases
+  and equivalent negative indices. Boolean scalars cannot serve as positions
+  or slice bounds. Invalid `cols()` arguments now raise. Sort flags and
+  join uniqueness flags require booleans.
 - Ambiguous column access now raises `SerifKeyError`, including writes
   and exact names that also identify another column through an alias.
   For duplicate `x` columns at positions 0 and 1, use `.x__0` and `.x__1`.
@@ -32,6 +36,9 @@
 
 ### Fixed
 
+- Multi-column batch writes capture their mask, position vector and source
+  vectors before editing. Swapping columns and updating a mask column in
+  the same statement now use the original values throughout.
 - Joins now retain source columns when a same-named external vector
   supplies the matching key. Full joins no longer lose right-only keys
   or fill a left column with values from an external right vector.

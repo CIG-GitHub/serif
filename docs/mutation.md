@@ -130,6 +130,12 @@ Copies, projections and deferred masks made during the batch retain their
 values even if later writes change the source. Copying a writable buffer
 costs O(n). Replacing a column also detaches it from the supplied vector.
 
+Within one multi-column write, Serif captures the mask or position vector
+and source vectors before the first edit. For example, `t[:, :] = [t.b, t.a]`
+swaps a two-column table in a batch. A repeated destination raises before
+any column changes. Earlier statements in the batch remain in effect.
+See [indexing](indexing.md#positions-masks-and-repeated-destinations).
+
 ## Freezing: `freeze()`
 
 Everything above protects what is *derived* from a table. It cannot
