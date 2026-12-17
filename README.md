@@ -136,6 +136,15 @@ u = read_parquet("sales.parquet")
 recent = u[u.date >= cutoff]      # remaining columns load through this mask
 ```
 
+`read_csv` trims data fields, maps blank values to `None` and infers numbers.
+Use `read_csv("sales.csv", infer=False)` to keep every decoded field as text,
+including whitespace, empty strings and numeric spellings. CSV quotes are
+syntax in both modes. A blank record has zero fields. Short records are
+padded with `None`, so `a,` and `a` differ in text mode with two columns.
+Both modes use Python's strict CSV reader and reject extra fields.
+Numeric inference rejects overflow to infinity and underflow to zero.
+Ordinary decimal rounding follows Python float semantics.
+
 `read_parquet` reads the footer first and materializes columns only when they
 are touched. Boolean filtering stays ordinary Serif filtering: the concrete
 mask is carried into columns that have not been read yet, so the first fully

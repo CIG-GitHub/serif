@@ -4,6 +4,10 @@
 
 ### Breaking Changes
 
+- `read_csv` now uses strict CSV parsing and rejects inferred floats that
+  overflow to infinity or underflow from a nonzero value to zero. The
+  `has_header` and `infer` flags require booleans. Use `infer=False` to keep
+  decoded fields as text, including whitespace and empty strings.
 - Results with rows and zero columns now raise `SerifValueError` to avoid
   silently losing rows, including when projecting away the last column.
 - Grouped aggregations and windows reject duplicate output labels before

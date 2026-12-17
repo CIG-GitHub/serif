@@ -12,18 +12,19 @@ Inference doctrine pinned here:
 - Rows longer than the header raise (silent field-dropping is data loss);
   shorter rows pad with None.
 
-Deliberately NOT pinned: columns whose first cell is empty (inference
-order-dependence is a known issue slated for a later group).
+With infer=False, every present field stays decoded text.
 """
 
+import csv
 import io
+import math
 import warnings
 from datetime import date
 
 import pytest
 
 from serif import Table, read_csv
-from serif.errors import SerifValueError
+from serif.errors import SerifTypeError, SerifValueError
 
 
 def _read(text, **kwargs):
@@ -268,3 +269,71 @@ def test_mixed_number_and_string_infers_object_silently():
         t = _read("a\n1\nhello\n")
     assert list(t.a) == [1, 'hello']
     assert t.a.schema().kind is object
+
+
+@pytest.mark.parametrize("infer", [True, False])
+@pytest.mark.parametrize(("source", "location"), [
+    ('"broken\n1,2\n', "record 1, lines 1-2"),
+    ('a,b\n1,"oops\n2,3\n', "record 2, lines 2-3"),
+    ('a,b\n1,"good\ntext"\n2,"bad"x\n', "record 3, line 4"),
+])
+def test_bad_quotes_raise_with_record_and_physical_lines(source, location, infer):
+    with pytest.raises(SerifValueError, match=location) as error:
+        _read(source, infer=infer)
+    assert isinstance(error.value.__cause__, csv.Error)
+
+
+def test_multiline_record_and_escaped_quotes():
+    t = _read('a,b\n1,"first\n""second"""\n2,end\n')
+    assert list(t.b) == ['first\n"second"', 'end']
+    with pytest.raises(SerifValueError, match=r"Row 3 .*line 4"):
+        _read('a,b\n1,"first\nsecond"\n2,3,4\n')
+
+
+@pytest.mark.parametrize("token", ["1e999", "-1e999", "1e-999", "-.01E-999"])
+def test_float_range_error_in_mixed_column(token):
+    with pytest.raises(SerifValueError, match=r"record 3, column 2 .*amount"):
+        _read(f"id,amount\n1,text\n2,{token}\n")
+
+
+def test_zero_and_smallest_subnormal_are_valid():
+    t = _read("x\n-0.00E+999\n0e-999\n5e-324\n")
+    assert list(t.x) == [0.0, 0.0, 5e-324]
+    assert math.copysign(1, t.x[0]) == -1
+
+
+def test_identifier_decision_precedes_numeric_range_checks():
+    assert list(_read("x\n1e999\n0001\n").x) == ["1e999", "0001"]
+
+
+def test_headerless_promotion_error_identifies_record():
+    with pytest.raises(SerifValueError, match=r"record 1, column 1 .*col_0.*exactly"):
+        _read("9007199254740993\n0.5\n", has_header=False)
+
+
+@pytest.mark.parametrize("flag", ["has_header", "infer"])
+def test_csv_flags_require_bool(flag):
+    with pytest.raises(SerifTypeError, match=flag):
+        _read("", **{flag: "False"})
+
+
+def test_preserve_decoded_fields_and_absent_cells(tmp_path):
+    source = 'a,b,c\n"",,  \n  x  ,+01\n1e999,"a\r\nb",1e-999\n\n'
+    path = tmp_path / "text.csv"
+    path.write_bytes(source.encode("utf-8-sig"))
+    for file in [path, io.StringIO(source)]:
+        t = read_csv(file, infer=False)
+        assert list(t.a) == ["", "  x  ", "1e999", None]
+        assert list(t.b) == ["", "+01", "a\r\nb", None]
+        assert list(t.c) == ["  ", None, "1e-999", None]
+        assert t.c.schema().kind is str
+        assert t.c.schema().nullable
+
+
+def test_text_headerless_and_header_only():
+    t = _read("01,2.0\n", has_header=False, infer=False)
+    assert list(t[0]) == ["01", "2.0"]
+    with pytest.warns(UserWarning, match="Duplicate column name"):
+        empty = _read("a,a\n", infer=False)
+    assert empty.shape == (0, 2)
+    assert empty.cols(1).schema().kind is str
