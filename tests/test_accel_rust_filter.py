@@ -63,3 +63,43 @@ def test_table_filter_does_not_recount_each_column():
     mask._storage._data = NoRecount(mask._storage._data)
     assert list(selected.a) == [1, 3]
     assert list(selected.b) == [1.5, 3.5]
+
+
+@pytest.mark.skipif(not hasattr(rust._rs, 'masked_int_sum'), reason='Rust masked sum unavailable')
+def test_masked_sum_snapshot_and_materialization():
+    from serif import Table
+    hi = 2**63 - 1
+    t = Table({'a': [hi, -1, hi, 4]})
+    mask = Vector([True, False, True, False])
+    result = t[mask].a
+    t[0, 'a'] = 0
+    mask[1] = True
+    assert result.sum() == 2 * hi
+    assert result._storage.pending is not None
+    assert list(result) == [hi, hi]
+    assert result._storage.pending is None
+    result = result.copy()
+    result[1] = 1
+    assert result.sum() == hi + 1
+
+
+@pytest.mark.skipif(not hasattr(rust._rs, 'masked_int_sum'), reason='Rust masked sum unavailable')
+def test_masked_sum_extremes_and_length():
+    lo = -(1 << 63)
+    values = array('q', [lo, 1, lo])
+    assert rust._rs.masked_int_sum(values, bytes([1, 0, 255])) == 2 * lo
+    with pytest.raises(ValueError, match='length mismatch'):
+        rust._rs.masked_int_sum(values, bytes([1]))
+
+
+def test_filtered_batch_snapshot():
+    from serif import Table
+    t = Table({'a': [2, 3, 4], 'keep': [True, False, True]})
+    with t.batch() as m:
+        result = m.a[m.keep]
+        other = Vector([5, 6, 7])[m.keep]
+        m.a[0] = 10
+        m.keep[1] = True
+        assert result.sum() == 6
+        assert other.sum() == 12
+        assert list(result) == [2, 4]

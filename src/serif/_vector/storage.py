@@ -337,6 +337,7 @@ class BoolStorage:
 
     def write_inplace(self, updates) -> bool:
         """Point writes into the 0/1 byte buffer (see ArrayStorage.write_inplace)."""
+        self._selected_count = None
         if any(v is not None and not isinstance(v, bool) for _, v in updates):
             return False
         mask = self._mask

@@ -10,7 +10,7 @@ from ..errors import SerifKeyError
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
 from . import dispatch as _dispatch
-from .storage import BoolStorage
+from .storage import ArrayStorage, BoolStorage
 from ._python import selection as _python_selection
 
 
@@ -61,6 +61,17 @@ def _vector_class():
     return Vector
 
 
+def _filtered(vector, mask, mask_vector=None):
+    from .mutation import _is_editable
+
+    result = filter_storage(vector._storage, mask)
+    # Batch buffers can change in place after this selection.
+    if _is_editable(vector) or (mask_vector is not None and _is_editable(mask_vector)):
+        if isinstance(result, ArrayStorage):
+            _ = result._data
+    return vector._clone(result)
+
+
 def getitem(vector, key):
     Vector = _vector_class()
 
@@ -90,16 +101,14 @@ def getitem(vector, key):
             raise SerifValueError(
                 f"Boolean mask length mismatch: {len(vector)} != {len(key)}"
             )
-        return vector._clone(
-            filter_storage(vector._storage, key._storage)
-        )
+        return _filtered(vector, key._storage, key)
 
     if isinstance(key, list) and {type(element) for element in key} == {bool}:
         if len(vector) != len(key):
             raise SerifValueError(
                 f"Boolean mask length mismatch: {len(vector)} != {len(key)}"
             )
-        return vector._clone(filter_storage(vector._storage, key))
+        return _filtered(vector, key)
 
     if isinstance(key, slice):
         return vector._clone(vector._storage.slice(key))

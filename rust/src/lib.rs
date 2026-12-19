@@ -27,6 +27,7 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(int_sum::int_sum, m)?)?;
     m.add_function(wrap_pyfunction!(filter::filter_int64, m)?)?;
     m.add_function(wrap_pyfunction!(filter::filter_float64, m)?)?;
+    m.add_function(wrap_pyfunction!(int_sum::masked_int_sum, m)?)?;
     m.add_class::<grouping::IntGroups>()?;
     Ok(())
 }
