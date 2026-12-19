@@ -169,6 +169,13 @@ back to 1e16. Subtracting 1e16 then leaves zero. Grouping the additions
 differently can recover some or all of those ones. No fixed number of
 matching digits is guaranteed for ordinary reductions.
 
+For native float64 buffers, ordinary Vector sum and mean try Rust's
+Neumaier compensated sum first. It skips nulls in place and counts known
+values for the mean. Dense buffers use eight independent accumulators.
+This favors accuracy under cancellation even when NumPy is faster on
+dense data. If the kernel encounters nonfinite arithmetic or is unavailable,
+the existing NumPy and Python paths remain available.
+
 For high-accuracy summation, `v.math.fsum()` follows Python's
 `math.fsum` over the non-null values in input order, including its
 errors, regardless of installed accelerators. For example, opposite

@@ -11,5 +11,7 @@ def _keep_rust_out_of_other_backend_tests(request, monkeypatch):
         return
     from serif._table._rust import joins as rust_joins
     from serif._vector._rust import operators as rust_ops
+    from serif._vector._rust import reductions as rust_reductions
+    monkeypatch.setattr(rust_reductions, '_USE_RUST', False)
     monkeypatch.setattr(rust_ops, '_USE_RUST', False)
     monkeypatch.setattr(rust_joins, '_USE_RUST', False)

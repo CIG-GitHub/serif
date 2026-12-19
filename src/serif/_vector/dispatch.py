@@ -2,7 +2,7 @@
 
 import operator
 
-from .._execution import first_supported
+from .._execution import DECLINED, first_supported
 
 
 def compare(storage, rhs, op_func):
@@ -100,12 +100,26 @@ def binary_math(storage, operand, function_name):
 
 
 def reduction(function_name, storage, *args, **kwargs):
+    if function_name in ('sum_', 'mean'):
+        from ._rust import reductions as rust
+
+        result = rust.reduce_float(storage, mean=function_name == 'mean')
+        if result is not DECLINED:
+            return result
+
     from ._numpy import reductions
 
     return getattr(reductions, function_name)(storage, *args, **kwargs)
 
 
 def statistic(function_name, storage, *args, **kwargs):
+    if function_name == 'mean':
+        from ._rust import reductions as rust
+
+        result = rust.reduce_float(storage, mean=True)
+        if result is not DECLINED:
+            return result
+
     from ._numpy import statistics
 
     return getattr(statistics, function_name)(storage, *args, **kwargs)
