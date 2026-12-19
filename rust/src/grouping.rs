@@ -1,0 +1,119 @@
+//! First-seen integer groups shared by multiple numeric reductions.
+use crate::buffers::{mask_bytes, read};
+use crate::float_sum::Sum;
+use pyo3::buffer::PyBuffer;
+use pyo3::exceptions::PyValueError;
+use pyo3::prelude::*;
+use std::collections::HashMap;
+
+fn validity(buffer: Option<&PyBuffer<u8>>, n: usize) -> PyResult<Option<&[u8]>> {
+    let mask = buffer.map(|b| read(b, "validity")).transpose()?;
+    if mask.is_some_and(|m| m.len() < mask_bytes(n)) {
+        return Err(PyValueError::new_err("short validity bitmap"));
+    }
+    Ok(mask)
+}
+
+fn valid(mask: Option<&[u8]>, i: usize) -> bool {
+    mask.is_none_or(|m| m[i / 8] & (1 << (i % 8)) != 0)
+}
+
+type Totals<T> = (Vec<T>, Vec<usize>);
+
+#[pyclass(frozen)]
+pub struct IntGroups {
+    ids: Vec<usize>,
+    #[pyo3(get)]
+    first: Vec<usize>,
+}
+
+#[pymethods]
+impl IntGroups {
+    #[new]
+    #[pyo3(signature = (keys, mask=None))]
+    fn new(keys: PyBuffer<i64>, mask: Option<PyBuffer<u8>>) -> PyResult<Self> {
+        let keys = read(&keys, "keys")?;
+        let bits = validity(mask.as_ref(), keys.len())?;
+        let mut ids = Vec::with_capacity(keys.len());
+        let mut first = Vec::new();
+        // Small nonnegative ids are common. Bound the direct lookup table
+        // independently of key magnitude and hash everything else.
+        let mut direct = Vec::new();
+        let limit = keys.len().min(65536);
+        let mut sparse = HashMap::new();
+        let mut null = usize::MAX;
+        for (i, &key) in keys.iter().enumerate() {
+            let slot = if !valid(bits, i) {
+                &mut null
+            } else if (key as u64) < limit as u64 {
+                let index = key as usize;
+                if index >= direct.len() {
+                    direct.resize((index + 1).next_power_of_two(), usize::MAX);
+                }
+                &mut direct[index]
+            } else {
+                sparse.entry(key).or_insert(usize::MAX)
+            };
+            if *slot == usize::MAX {
+                *slot = first.len();
+                first.push(i);
+            }
+            ids.push(*slot);
+        }
+        Ok(Self { ids, first })
+    }
+
+    fn sizes(&self) -> Vec<usize> {
+        let mut sizes = vec![0; self.first.len()];
+        for &id in &self.ids {
+            sizes[id] += 1;
+        }
+        sizes
+    }
+
+    #[pyo3(signature = (values, mask=None))]
+    fn integers(
+        &self,
+        values: PyBuffer<i64>,
+        mask: Option<PyBuffer<u8>>,
+    ) -> PyResult<Totals<i128>> {
+        let mut sums = vec![0i128; self.first.len()];
+        let counts = self.reduce(&values, mask.as_ref(), |id, x| sums[id] += i128::from(x))?;
+        Ok((sums, counts))
+    }
+
+    #[pyo3(signature = (values, mask=None))]
+    fn floats(
+        &self,
+        values: PyBuffer<f64>,
+        mask: Option<PyBuffer<u8>>,
+    ) -> PyResult<Option<Totals<f64>>> {
+        let mut sums = vec![Sum::default(); self.first.len()];
+        let counts = self.reduce(&values, mask.as_ref(), |id, x| sums[id].add(x))?;
+        let totals: Option<Vec<_>> = sums.into_iter().map(Sum::total).collect();
+        Ok(totals.map(|v| (v, counts)))
+    }
+}
+
+impl IntGroups {
+    fn reduce<T: pyo3::buffer::Element + Copy>(
+        &self,
+        values: &PyBuffer<T>,
+        mask: Option<&PyBuffer<u8>>,
+        mut add: impl FnMut(usize, T),
+    ) -> PyResult<Vec<usize>> {
+        let data = read(values, "values")?;
+        if data.len() != self.ids.len() {
+            return Err(PyValueError::new_err("group and value lengths differ"));
+        }
+        let bits = validity(mask, data.len())?;
+        let mut counts = vec![0; self.first.len()];
+        for (i, (&id, &x)) in self.ids.iter().zip(data).enumerate() {
+            if valid(bits, i) {
+                counts[id] += 1;
+                add(id, x);
+            }
+        }
+        Ok(counts)
+    }
+}

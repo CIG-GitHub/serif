@@ -1,6 +1,10 @@
 """Table aggregation orchestration and result construction."""
 
+from array import array
+
 from .._execution import DECLINED
+from .._vector.selection import take_storage
+from .._vector.storage import ArrayStorage
 from .._vector import Schema
 from .._validation import require_table_shape
 from ..errors import SerifValueError
@@ -13,6 +17,73 @@ def _table_class():
     # Local import avoids a cycle while Table delegates aggregation here.
     from ..table import Table
     return Table
+
+
+def _group_mean(total, count):
+    if not count:
+        return None
+    # stats.mean preserves an integral result for integral inputs.
+    if type(total) is int and total % count == 0:
+        return total // count
+    return total / count
+
+
+def _bound_grouped_numeric(key, key_name, aggregations, nrows):
+    """Plan one pass per distinct storage, retaining requested output order."""
+    if not nrows or not aggregations or len(key) != nrows:
+        return DECLINED
+    slots = {}
+    sources = []
+    outputs = []
+    need_sizes = False
+    for name, function in aggregations.items():
+        if function is len:
+            need_sizes = True
+            outputs.append((name, 'len', None))
+            continue
+        bound = _grouping._bound_reduction(function)
+        if bound is None:
+            return DECLINED
+        source, method, accessor = bound
+        if accessor is not None and (accessor, method) != ('stats', 'mean'):
+            return DECLINED
+        if method not in ('sum', 'mean', 'count') or source.ndims() != 1:
+            return DECLINED
+        if len(source) != nrows:
+            return DECLINED
+        storage = source._storage
+        slot = slots.setdefault(id(storage), len(sources))
+        if slot == len(sources):
+            sources.append(storage)
+        outputs.append((name, method, slot))
+
+    result = _dispatch.grouped_numeric(key._storage, sources, need_sizes=need_sizes)
+    if result is DECLINED:
+        return DECLINED
+    first, reductions, sizes = result
+    columns = [key._clone(take_storage(key._storage, first), name=key_name)]
+    for name, method, slot in outputs:
+        if method == 'mean':
+            totals, counts = reductions[slot]
+            values = [_group_mean(t, n) for t, n in zip(totals, counts, strict=True)]
+            columns.append(Vector(values, name=name))
+        else:
+            if method == 'len':
+                values = sizes
+            else:
+                totals, counts = reductions[slot]
+                values = totals if method == 'sum' else counts
+            kind = type(values[0])
+            schema = Schema(kind, False)
+            try:
+                data = array('d' if kind is float else 'q', values)
+            except OverflowError:
+                # Exact integer sums may require arbitrary-precision storage.
+                column = Vector._from_iterable_known_dtype(values, schema, name=name)
+            else:
+                column = Vector._from_storage(ArrayStorage(data), schema, name=name)
+            columns.append(column)
+    return columns
 
 
 def _bound_grouped_sums(table, groupby, aggregations, nrows):
@@ -110,6 +181,10 @@ def aggregate(table, groupby=None, aggregations=None):
     groupby, key_names = _grouping.plan_keys(
         table, [] if whole_table else groupby, aggregations, allow_blocks=True
     )
+    if len(groupby) == 1:
+        numeric = _bound_grouped_numeric(groupby[0], key_names[0], aggregations, nrows)
+        if numeric is not DECLINED:
+            return Table(numeric)
     if groupby:
         fast = _bound_grouped_sums(table, groupby, aggregations, nrows)
         if fast is not DECLINED:
@@ -132,7 +207,7 @@ def aggregate(table, groupby=None, aggregations=None):
             return Table(result_columns)
 
     if whole_table:
-        partition_index = {(): list(range(nrows))}
+        partition_index = {(): range(nrows)}
     else:
         groupby, partition_index, _ = _grouping.build_partition_index(
             table,

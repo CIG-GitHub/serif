@@ -151,6 +151,22 @@ retains its declared column with an unresolved schema instead of dropping it.
 
 ## 15. Floating-point reductions
 
+With a single native int64 grouping key, including nullable keys,
+`Table.aggregate()` can share one Rust grouping across bound numeric
+`sum`, `mean`, and `count` operations. Each int64 or float64 source is
+scanned once. Groups follow first appearance, including a null key.
+Integer sums are exact and float sums use one compensated accumulator
+per group. Built-in `len` counts every row and can run alone or alongside
+these reductions. Column `count` skips nulls. Groups without known values have zero
+sum and count and a missing mean. Unsupported requests and nonfinite
+float totals return to the existing aggregation paths.
+
+For native int64 vectors, Rust sums known values in one pass and returns
+an exact Python integer. AVX-512F and AVX2 kernels accumulate high and low
+32-bit words separately in bounded blocks and combine them in 128 bits.
+Portable Rust accumulates directly in 128 bits. Larger Python integers
+retain the existing arbitrary-precision fallback.
+
 Ordinary floating-point reductions such as `sum()` and `mean()` may use
 different numerical algorithms and evaluation orders across backends.
 Floating-point addition rounds intermediate results. When large terms
@@ -168,6 +184,15 @@ The exact sum of each triple is 1. Adding 1 to 1e16 in binary64 rounds
 back to 1e16. Subtracting 1e16 then leaves zero. Grouping the additions
 differently can recover some or all of those ones. No fixed number of
 matching digits is guaranteed for ordinary reductions.
+
+For native float64 buffers, ordinary Vector sum and mean try Rust's
+Neumaier compensated sum first. It skips nulls in place and counts known
+values for the mean. On x86-64, buffers with at least eight values use AVX-512F
+when available, then AVX2, with portable Rust as the fallback. Both SIMD
+paths use eight independent accumulators and read validity bits directly.
+Portable Rust uses eight accumulators for dense data and one for nullable
+data, so rounding may vary across CPUs. If the kernel encounters nonfinite arithmetic or is unavailable,
+the existing NumPy and Python paths remain available.
 
 For high-accuracy summation, `v.math.fsum()` follows Python's
 `math.fsum` over the non-null values in input order, including its

@@ -73,6 +73,12 @@ def join_single_key(
     )
 
 
+def grouped_numeric(key, sources, *, need_sizes):
+    from ._rust import aggregation
+
+    return aggregation.grouped_numeric(key, sources, need_sizes=need_sizes)
+
+
 def grouped_sums(key_source, value_sources):
     from ._arrow import aggregation
 
