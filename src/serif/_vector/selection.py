@@ -14,7 +14,7 @@ from ._python import selection as _python_selection
 
 
 def filter_storage(storage, mask):
-    """Filter validated storage through NumPy, then canonical Python."""
+    """Filter validated storage through Rust, NumPy, then canonical Python."""
     result = _dispatch.filter_storage(storage, mask)
     if result is not DECLINED:
         return result

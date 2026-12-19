@@ -12,6 +12,8 @@ def _keep_rust_out_of_other_backend_tests(request, monkeypatch):
     from serif._table._rust import aggregation as rust_aggregation
     from serif._table._rust import joins as rust_joins
     monkeypatch.setattr(rust_aggregation, '_USE_RUST', False)
+    from serif._vector._rust import selection as rust_selection
+    monkeypatch.setattr(rust_selection, '_USE_RUST', False)
     from serif._vector._rust import operators as rust_ops
     from serif._vector._rust import reductions as rust_reductions
     monkeypatch.setattr(rust_reductions, '_USE_RUST', False)
