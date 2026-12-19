@@ -9,6 +9,7 @@
 use pyo3::prelude::*;
 
 mod buffers;
+mod construction;
 mod filter;
 mod float_sum;
 mod gather;
@@ -20,6 +21,8 @@ mod sort;
 
 #[pymodule]
 fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(construction::pack_int64, m)?)?;
+    m.add_function(wrap_pyfunction!(construction::pack_float64, m)?)?;
     m.add_function(wrap_pyfunction!(int_math::int_binary, m)?)?;
     m.add_function(wrap_pyfunction!(join::join_probe_int64, m)?)?;
     m.add_function(wrap_pyfunction!(join::join_probe_int32, m)?)?;
