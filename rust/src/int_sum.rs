@@ -26,6 +26,21 @@ pub fn int_sum(values: PyBuffer<i64>, validity: Option<PyBuffer<u8>>) -> PyResul
     Ok(portable(data, bits))
 }
 
+/// Sum selected lanes directly. The byte mask uses nonzero for true.
+#[pyfunction]
+pub fn masked_int_sum(values: PyBuffer<i64>, mask: PyBuffer<u8>) -> PyResult<i128> {
+    let data = read(&values, "values")?;
+    let selected = read(&mask, "mask")?;
+    if data.len() != selected.len() {
+        return Err(PyValueError::new_err("filter mask length mismatch"));
+    }
+    Ok(data
+        .iter()
+        .zip(selected)
+        .map(|(&x, &keep)| i128::from(if keep != 0 { x } else { 0 }))
+        .sum())
+}
+
 // Even usize::MAX signed 64-bit values fit in an i128 sum.
 fn portable(data: &[i64], bits: Option<&[u8]>) -> i128 {
     if let Some(mask) = bits {

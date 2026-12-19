@@ -537,3 +537,27 @@ def test_join_multi_key_computed():
 
 
 
+
+
+@pytest.mark.parametrize('flavor', ['inner_join', 'left_join'])
+def test_identity_join_shares_storage_and_isolates_batch_edits(flavor):
+    left = Table({'k': [2, 1, 2], 'v': [10, None, 30]})
+    right = Table({'k': [1, 2], 'tier': [4, 5]})
+    result = getattr(left, flavor)(right, 'k', 'k')
+    assert result.k._storage is left.k._storage
+    assert result.v._storage is left.v._storage
+    assert list(result.tier) == [5, 4, 5]
+    with left.batch():
+        snapshot = getattr(left, flavor)(right, 'k', 'k')
+        left.v[1] = 20
+    assert list(snapshot.v) == list(result.v) == [10, None, 30]
+    with result.batch():
+        result.v[0] = 99
+    assert list(left.v) == [10, 20, 30]
+
+
+def test_equal_length_join_with_missing_and_duplicate_matches():
+    left = Table({'k': [1, 2], 'v': [10, 20]})
+    right = Table({'k': [2, 2], 'tier': [4, 5]})
+    result = left.inner_join(right, 'k', 'k', expect_right_unique=False)
+    assert list(result.v) == [20, 20]

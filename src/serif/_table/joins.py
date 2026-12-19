@@ -277,16 +277,27 @@ def _join(
         _raise_probe_diagnostic(probed)
     left_take, right_take = probed[1], probed[2]
 
+    # With a unique right side each left row contributes at most one row,
+    # in order. Equal lengths therefore prove an identity gather unless
+    # unmatched right rows could have filled gaps. copy() snapshots live
+    # batch buffers and shares immutable storage everywhere else.
+    reuse_left = (
+        expect_right_unique and not keep_unmatched_right
+        and len(left_take) == len(table)
+    )
     left_nullable_pad = keep_unmatched_right
     right_nullable_pad = keep_unmatched_left
-    result_columns = [
-        _coalesce_join_key(
-            column, right_columns[shared_keys[index]], left_take, right_take,
-        )
-        if keep_unmatched_right and index in shared_keys
-        else _gather_join_column(column, left_take, left_nullable_pad)
-        for index, column in enumerate(left_columns)
-    ]
+    result_columns = []
+    for index, column in enumerate(left_columns):
+        if reuse_left and column.schema() is not None:
+            gathered = column.copy()
+        elif keep_unmatched_right and index in shared_keys:
+            gathered = _coalesce_join_key(
+                column, right_columns[shared_keys[index]], left_take, right_take,
+            )
+        else:
+            gathered = _gather_join_column(column, left_take, left_nullable_pad)
+        result_columns.append(gathered)
     result_columns.extend(
         _gather_join_column(column, right_take, right_nullable_pad)
         for index, column in enumerate(right_columns)
@@ -299,7 +310,9 @@ def _gather_join_column(original_column, indices, nullable_pad):
     """Gather one output column, padding unmatched lanes with null."""
     schema = original_column.schema()
     if schema is not None:
-        fast = take_pad_storage(original_column._storage, indices)
+        fast = _dispatch.take_join_column(original_column._storage, indices)
+        if fast is DECLINED:
+            fast = take_pad_storage(original_column._storage, indices)
         if fast is not DECLINED:
             return original_column._clone(
                 fast,
@@ -312,6 +325,18 @@ def _gather_join_column(original_column, indices, nullable_pad):
 
 def _coalesce_join_key(left_key, right_key, left_take, right_take):
     """Gather a shared key from the left side, or the right where unmatched."""
+    schema = left_key.schema()
+    if schema is not None:
+        left, right = left_key._storage, right_key._storage
+        ticks = _temporal.tick_pair(left, right)
+        fast = _dispatch.coalesce_join_key(
+            *(ticks if ticks is not None else (left, right)), left_take, right_take,
+        )
+        if fast is not DECLINED:
+            if ticks is not None:
+                fast = type(left)(fast._data, fast._mask)
+            return left_key._clone(fast, dtype=Schema(schema.kind, True))
+
     left_values = take_pad_values(left_key._storage, left_take)
     right_values = take_pad_values(right_key._storage, right_take)
     values = [

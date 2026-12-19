@@ -3,11 +3,16 @@
 from ..._execution import DECLINED
 from ..storage import ArrayStorage
 from . import _rs, _USE_RUST
+from .selection import FilteredIntStorage
 
 
 def sum_int(storage):
     if not _USE_RUST or not isinstance(storage, ArrayStorage):
         return DECLINED
+    if isinstance(storage, FilteredIntStorage):
+        pending = storage.pending
+        if pending is not None and hasattr(_rs, 'masked_int_sum'):
+            return _rs.masked_int_sum(pending[0], pending[1])
     if storage._data.typecode != 'q' or not hasattr(_rs, 'int_sum'):
         return DECLINED
     if not len(storage):

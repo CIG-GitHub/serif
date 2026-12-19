@@ -251,9 +251,11 @@ class BoolStorage:
     __getitem__ surfaces real Python bools (python in → python out).
     """
 
-    __slots__ = ('_data', '_mask')
+    __slots__ = ('_data', '_mask', '_selected_count')
 
     def __init__(self, data: bytearray, mask: BitMask | None = None):
+        # Immutable storage is shared by deferred masks. Edits replace it.
+        self._selected_count = None
         self._data = data
         self._mask = mask
 
@@ -335,6 +337,7 @@ class BoolStorage:
 
     def write_inplace(self, updates) -> bool:
         """Point writes into the 0/1 byte buffer (see ArrayStorage.write_inplace)."""
+        self._selected_count = None
         if any(v is not None and not isinstance(v, bool) for _, v in updates):
             return False
         mask = self._mask
