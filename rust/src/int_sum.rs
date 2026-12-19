@@ -56,8 +56,8 @@ mod x86 {
             let mask = bits.map(|b| &b[index * (BLOCK / 8)..]);
             let mut low = _mm512_setzero_si512();
             let mut high = low;
-            let mut chunks = block.chunks_exact(8);
-            for (i, chunk) in chunks.by_ref().enumerate() {
+            let (chunks, tail) = block.as_chunks::<8>();
+            for (i, chunk) in chunks.iter().enumerate() {
                 // SAFETY: a full register is readable, with no alignment requirement.
                 let x = unsafe {
                     if let Some(b) = mask {
@@ -71,7 +71,7 @@ mod x86 {
             }
             sum += i128::from(_mm512_reduce_add_epi64(low))
                 + (i128::from(_mm512_reduce_add_epi64(high)) << 32);
-            sum += portable(chunks.remainder(), mask.map(|b| &b[block.len() / 8..]));
+            sum += portable(tail, mask.map(|b| &b[chunks.len()..]));
         }
         sum
     }
@@ -84,8 +84,8 @@ mod x86 {
             let mask = bits.map(|b| &b[index * (BLOCK / 8)..]);
             let mut low = _mm256_setzero_si256();
             let mut high = low;
-            let mut chunks = block.chunks_exact(8);
-            for (i, chunk) in chunks.by_ref().enumerate() {
+            let (chunks, tail) = block.as_chunks::<8>();
+            for (i, chunk) in chunks.iter().enumerate() {
                 for k in 0..2 {
                     // SAFETY: two disjoint four-element loads from a full chunk.
                     let x = unsafe {
@@ -114,10 +114,10 @@ mod x86 {
                 _mm256_storeu_si256(lo.as_mut_ptr().cast(), low);
                 _mm256_storeu_si256(hi.as_mut_ptr().cast(), high);
             }
-            let lanes = block.len() - chunks.remainder().len();
+            let lanes = chunks.len() * 8;
             let signed_high = hi.iter().sum::<i64>() - ((lanes as i64) << 31);
             sum += i128::from(lo.iter().sum::<i64>()) + (i128::from(signed_high) << 32);
-            sum += portable(chunks.remainder(), mask.map(|b| &b[block.len() / 8..]));
+            sum += portable(tail, mask.map(|b| &b[chunks.len()..]));
         }
         sum
     }
