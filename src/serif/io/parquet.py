@@ -40,9 +40,8 @@ from datetime import date as _date, datetime as _datetime, timedelta as _timedel
 from decimal import Decimal as _Decimal
 
 from .._execution import DECLINED
-from .._validation import reject_boolean_position
 from .._validation import require_table_shape
-from ..errors import SerifIndexError, SerifTypeError, SerifValueError
+from ..errors import SerifTypeError, SerifValueError
 from ..vector import Vector
 from .._vector.nullable import BitMask
 from .._vector.nullable import _BitMaskBuilder
@@ -2496,135 +2495,7 @@ class _ParquetSource:
 
 
 from ..table import Table as _Table
-from .._table.columns import adopt_columns as _adopt_table_columns
-from .._table.columns import mapped_column_index as _mapped_column_index
-from .._table.columns import resolve_column_key as _resolve_table_column
-
-
-class _ParquetTable(_Table):
-    """Footer-backed Table; individual columns materialize on access."""
-
-    _mat = None
-    _source = None
-    _gathered = None
-    _schema_cols = None
-
-    def __new__(cls, source):
-        return object.__new__(cls)
-
-    def __init__(self, source):
-        schema_cols = source.schema_columns()
-        metadata_table = _Table._from_columns_nocopy(
-            list(schema_cols),
-            warn_duplicates=False,
-        )
-        object.__setattr__(self, '_source', source)
-        object.__setattr__(self, '_schema_cols', tuple(metadata_table.cols()))
-        object.__setattr__(self, '_gathered', {})
-        object.__setattr__(self, '_mat', None)
-        object.__setattr__(self, '_dtype', None)
-        object.__setattr__(self, '_name', None)
-        object.__setattr__(self, '_repr_rows', None)
-        object.__setattr__(self, '_length', source.num_rows)
-        object.__setattr__(self, '_column_map', metadata_table._column_map)
-        object.__setattr__(self, '_warned_collisions',
-                           set(metadata_table._warned_collisions))
-        object.__setattr__(self, '_batch_edit', None)
-        _adopt_table_columns(self, self._schema_cols)
-
-    def _gather_column(self, idx):
-        col = self._gathered.get(idx)
-        if col is None:
-            col = self._source.load_column(idx)
-            _adopt_table_columns(self, (col,))
-            self._gathered[idx] = col
-        return col
-
-    @property
-    def _storage(self):
-        mat = self._mat
-        if mat is None:
-            cols = tuple(self._gather_column(i)
-                         for i in range(len(self._schema_cols)))
-            mat = TupleStorage.from_iterable(cols, nullable=False)
-            object.__setattr__(self, '_mat', mat)
-            self._release_source()
-        return mat
-
-    @_storage.setter
-    def _storage(self, value):
-        object.__setattr__(self, '_mat', value)
-        if self._source is not None:
-            self._release_source()
-
-    def _release_source(self):
-        object.__setattr__(self, '_source', None)
-        object.__setattr__(self, '_schema_cols', None)
-        object.__setattr__(self, '_gathered', None)
-
-    def _mask_capture(self):
-        if self._mat is not None:
-            return tuple(col.copy() for col in self._storage), None
-        captured = tuple(col.copy() for col in self._schema_cols)
-        cached = {idx: col.copy() for idx, col in self._gathered.items()}
-        source = self._source
-
-        def load(idx, mask):
-            col = cached.get(idx)
-            if col is not None:
-                return _filter_column(col, mask)
-            return source.load_column(idx, mask)
-
-        return captured, load
-
-    def __getattr__(self, attr):
-        if self._mat is None:
-            idx = _mapped_column_index(self._column_map, attr, self._schema_cols)
-            if idx is not None:
-                return self._gather_column(idx)
-        return _Table.__getattr__(self, attr)
-
-    def __getitem__(self, key):
-        if self._mat is None:
-            if isinstance(key, str):
-                return self._gather_column(
-                    _resolve_table_column(self._schema_cols, key, self._column_map))
-            if isinstance(key, tuple) and key and all(isinstance(k, str) for k in key):
-                return _Table([self[name] for name in key])
-        return _Table.__getitem__(self, key)
-
-    def cols(self, key=None):
-        reject_boolean_position(key)
-        if self._mat is None and isinstance(key, int):
-            idx = key if key >= 0 else key + len(self._schema_cols)
-            if not 0 <= idx < len(self._schema_cols):
-                raise SerifIndexError(
-                    f"Column index {key} out of range (table has "
-                    f"{len(self._schema_cols)} columns)")
-            return self._gather_column(idx)
-        return _Table.cols(self, key)
-
-    def __len__(self):
-        if self._mat is None:
-            return self._length
-        return _Table.__len__(self)
-
-    @property
-    def shape(self):
-        if self._mat is None:
-            count = len(self._schema_cols)
-            return (self._length if count else 0, count)
-        return _Table.shape.fget(self)
-
-    def column_names(self):
-        if self._mat is None:
-            return [col._name for col in self._schema_cols]
-        return _Table.column_names(self)
-
-    def _schema_columns(self):
-        if self._mat is None:
-            return self._schema_cols
-        return _Table._schema_columns(self)
+from .._table.deferred import DeferredTable as _ParquetTable
 
 
 # ---------------------------------------------------------------------------

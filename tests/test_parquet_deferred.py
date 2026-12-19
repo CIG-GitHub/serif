@@ -296,3 +296,25 @@ def test_changed_file_raises_instead_of_reading_different_data(tmp_path):
 
     with pytest.raises(SerifValueError, match='changed after read_parquet'):
         list(source.a)
+
+
+@pytest.mark.parametrize("masked", [False, True])
+def test_deferred_column_identity_and_snapshot_after_latch(tmp_path, masked):
+    path = tmp_path / 'table.parquet'
+    _write_table(path)
+    parent = read_parquet(path)
+    if masked:
+        parent = parent[parent.a > 1]
+
+    cached = parent.b
+    assert parent.cols(-2) is cached
+    assert set(parent._gathered) == {1}
+    child = parent[cached > 20]
+    assert parent._mat is None
+
+    assert parent.cols()[1] is cached
+    assert parent._loader is None
+    parent[-1, 'b'] = 999
+    parent[-1, 's'] = 'changed'
+    assert list(child.b) == [30, 40]
+    assert list(child.s) == ['y', 'z']

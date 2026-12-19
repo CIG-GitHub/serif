@@ -477,20 +477,21 @@ def compose(table, other):
     )
 
 
-def from_columns_nocopy(cls, columns, *, warn_duplicates=True):
-    """Assemble a Table from freshly owned, pre-built Vector columns."""
-    table = object.__new__(cls)
+def initialize_table_state(table, length, column_map=None, warned=()):
+    """Initialize internal Tables that bypass Table and Vector constructors."""
     object.__setattr__(table, '_dtype', None)
     object.__setattr__(table, '_name', None)
     object.__setattr__(table, '_repr_rows', None)
     object.__setattr__(table, '_batch_edit', None)
-    object.__setattr__(
-        table,
-        '_length',
-        len(columns[0]) if columns else 0,
-    )
-    object.__setattr__(table, '_column_map', None)
-    object.__setattr__(table, '_warned_collisions', set())
+    object.__setattr__(table, '_length', length)
+    object.__setattr__(table, '_column_map', column_map)
+    object.__setattr__(table, '_warned_collisions', set(warned))
+
+
+def from_columns_nocopy(cls, columns, *, warn_duplicates=True):
+    """Assemble a Table from freshly owned, pre-built Vector columns."""
+    table = object.__new__(cls)
+    initialize_table_state(table, len(columns[0]) if columns else 0)
     object.__setattr__(
         table,
         '_storage',
