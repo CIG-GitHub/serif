@@ -1,4 +1,4 @@
-//! Gather shared full-join keys without boxing each value in Python.
+//! Gather join columns and shared full-join keys without boxing each value in Python.
 use crate::buffers::{mask_bytes, read, write};
 use pyo3::buffer::{Element, PyBuffer};
 use pyo3::exceptions::PyValueError;
@@ -56,32 +56,36 @@ impl<'a, T: Element + Copy> Rows<'a, T> {
     }
 }
 
-fn coalesce<T: Element + Copy + Default>(
+fn gather<T: Element + Copy + Default>(
     left: Source<T>,
-    right: Source<T>,
+    right: Option<Source<T>>,
     mut output: PyBuffer<T>,
 ) -> PyResult<Option<Vec<u8>>> {
     let left = Rows::new(&left, &output)?;
-    let right = Rows::new(&right, &output)?;
+    let right = right.as_ref().map(|r| Rows::new(r, &output)).transpose()?;
     let out = write(&mut output, "output")?;
-    let mut validity = vec![0; mask_bytes(out.len())];
-    let mut nullable = false;
+    let len = out.len();
+    let mut validity = None;
     for (i, slot) in out.iter_mut().enumerate() {
         // A null key is still a real row. Only a missing row selects the right.
-        let value = if left.indices[i] < 0 {
-            right.get(right.indices[i])?
-        } else {
-            left.get(left.indices[i])?
+        let source = match &right {
+            Some(r) if left.indices[i] < 0 => r,
+            _ => &left,
         };
-        if let Some(value) = value {
+        if let Some(value) = source.get(source.indices[i])? {
             *slot = value;
-            validity[i / 8] |= 1 << (i % 8);
         } else {
             *slot = T::default();
-            nullable = true;
+            let bits = validity.get_or_insert_with(|| vec![0xff; mask_bytes(len)]);
+            bits[i / 8] &= !(1 << (i % 8));
         }
     }
-    Ok(nullable.then_some(validity))
+    if let Some(bits) = &mut validity {
+        if len % 8 != 0 {
+            bits[len / 8] &= (1 << (len % 8)) - 1;
+        }
+    }
+    Ok(validity)
 }
 
 macro_rules! kernel {
@@ -92,9 +96,22 @@ macro_rules! kernel {
             right: Source<$ty>,
             output: PyBuffer<$ty>,
         ) -> PyResult<Option<Vec<u8>>> {
-            coalesce(left, right, output)
+            gather(left, Some(right), output)
         }
     };
 }
 kernel!(coalesce_int64, i64);
 kernel!(coalesce_int32, i32);
+
+macro_rules! padded {
+    ($name:ident, $ty:ty) => {
+        #[pyfunction]
+        pub fn $name(source: Source<$ty>, output: PyBuffer<$ty>) -> PyResult<Option<Vec<u8>>> {
+            gather(source, None, output)
+        }
+    };
+}
+padded!(take_int64, i64);
+padded!(take_int32, i32);
+padded!(take_float64, f64);
+padded!(take_bool, u8);

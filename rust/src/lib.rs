@@ -31,6 +31,10 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(int_sum::masked_int_sum, m)?)?;
     m.add_function(wrap_pyfunction!(gather::coalesce_int64, m)?)?;
     m.add_function(wrap_pyfunction!(gather::coalesce_int32, m)?)?;
+    m.add_function(wrap_pyfunction!(gather::take_int64, m)?)?;
+    m.add_function(wrap_pyfunction!(gather::take_int32, m)?)?;
+    m.add_function(wrap_pyfunction!(gather::take_float64, m)?)?;
+    m.add_function(wrap_pyfunction!(gather::take_bool, m)?)?;
     m.add_class::<grouping::IntGroups>()?;
     Ok(())
 }

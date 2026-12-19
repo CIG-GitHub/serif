@@ -89,3 +89,9 @@ def coalesce_join_key(left, right, li, ri):
     from ._rust import joins
 
     return joins.coalesce(left, right, li, ri)
+
+
+def take_join_column(storage, indices):
+    from ._rust import joins
+
+    return joins.take_column(storage, indices)
