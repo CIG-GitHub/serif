@@ -103,3 +103,21 @@ def test_filtered_batch_snapshot():
         assert result.sum() == 6
         assert other.sum() == 12
         assert list(result) == [2, 4]
+
+
+@pytest.mark.skipif(not hasattr(rust._rs, 'filter_int64'), reason='Rust filter unavailable')
+@pytest.mark.parametrize('code', ['q', 'd'])
+def test_filter_block_boundaries(code):
+    kernel = rust._rs.filter_int64 if code == 'q' else rust._rs.filter_float64
+    for n in range(29, 82):
+        # Include negative zero and a quiet NaN with a nonzero payload.
+        bits = array('Q', [0x8000000000000000, 0x7ff8000000000042, *range(n - 2)])
+        values = array(code)
+        values.frombytes(bits.tobytes())
+        for mask in (bytes([255])*n, bytes(i % 3 for i in range(n)), bytes([1])*8 + bytes(n-8)):
+            expected = array('Q', (x for x, keep in zip(bits, mask) if keep))
+            out = array(code, [0]) * len(expected)
+            kernel(values, mask, out)
+            assert out.tobytes() == expected.tobytes()
+            with pytest.raises(ValueError, match='output length'):
+                kernel(values, mask, out[:-1])
