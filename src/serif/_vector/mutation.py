@@ -5,6 +5,9 @@ from datetime import date
 from datetime import datetime
 from weakref import ref
 
+from .._validation import claim_target
+from .._validation import reject_boolean_position
+from .._validation import selector_schema
 from ..errors import SerifIndexError
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
@@ -155,6 +158,7 @@ def setitem(vector, key, value):
 def setitem_impl(vector, key, value):
     """Plan, validate, and apply a Vector assignment."""
     Vector = _vector_class()
+    reject_boolean_position(key)
     key = vector._check_duplicate(key)
     value = vector._check_duplicate(value)
 
@@ -169,7 +173,7 @@ def setitem_impl(vector, key, value):
 
     # Boolean mask. A null mask entry assigns nothing.
     if (
-        isinstance(key, Vector) and key.schema().kind == bool
+        isinstance(key, Vector) and selector_schema(key).kind is bool
     ) or (
         isinstance(key, list)
         and all(isinstance(element, bool) for element in key)
@@ -227,43 +231,26 @@ def setitem_impl(vector, key, value):
 
     elif (
         isinstance(key, Vector)
-        and key.schema().kind == int
+        and selector_schema(key).kind is int
         and not key.schema().nullable
-    ):
-        if is_sequence_value:
-            if len(key) != len(value):
-                raise SerifValueError(
-                    "Index-vector length must match value length."
-                )
-            pairs = zip(key, value)
-        else:
-            pairs = ((index, value) for index in key)
-
-        for index, new_value in pairs:
-            if index < 0:
-                index += length
-            if not (0 <= index < length):
-                raise SerifIndexError(f"Index {index} out of range.")
-            updates.append((index, new_value))
-
-    elif (
+    ) or (
         isinstance(key, (list, tuple))
-        and all(isinstance(element, int) for element in key)
+        and all(isinstance(i, int) and not isinstance(i, bool) for i in key)
     ):
         if is_sequence_value:
             if len(key) != len(value):
-                raise SerifValueError(
-                    "Index list must match value length."
-                )
+                raise SerifValueError("Index collection must match value length.")
             pairs = zip(key, value)
         else:
             pairs = ((index, value) for index in key)
 
+        seen = set()
         for index, new_value in pairs:
             if index < 0:
                 index += length
             if not (0 <= index < length):
                 raise SerifIndexError(f"Index {index} out of range.")
+            claim_target(seen, index, "position")
             updates.append((index, new_value))
 
     else:

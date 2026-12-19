@@ -11,6 +11,7 @@ from .._vector.storage import _TemporalStorage
 from ..errors import SerifEmptyReductionWarning
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
+from ..naming import _sanitize_user_name
 from ..vector import Vector
 from . import columns as _columns
 from . import dispatch as _dispatch
@@ -24,22 +25,53 @@ def _table_class():
     return Table
 
 
-def make_uniquifier():
-    """Return a function that suffixes repeated names: x, x2, x3, ..."""
-    used_names = set()
+def _block_name(prefix, name, index):
+    base = name if name is not None else f"col{index}_"
+    return f"{prefix}{base}"
 
-    def uniquify(name):
-        if name not in used_names:
-            used_names.add(name)
-            return name
-        index = 2
-        while f"{name}{index}" in used_names:
-            index += 1
-        unique_name = f"{name}{index}"
-        used_names.add(unique_name)
-        return unique_name
 
-    return uniquify
+def plan_keys(table, groupby, aggregations, *, allow_blocks):
+    """Resolve and validate the output layout before callbacks or acceleration."""
+    if isinstance(groupby, (str, Vector)):
+        groupby = [groupby]
+    keys = [_columns.resolve_column(table, spec) for spec in groupby]
+    used = set()
+
+    def reserve(name):
+        if name in used:
+            raise SerifValueError(
+                f"Duplicate output name {name!r}. Rename a grouping key "
+                "or choose a different aggregation name or block prefix."
+            )
+        used.add(name)
+
+    for key in keys:
+        if key._name is not None:
+            reserve(key._name)
+    for name, function in aggregations.items():
+        bound = _bound_reduction(function)
+        if allow_blocks and bound is not None and bound[0].ndims() == 2:
+            for index, column in enumerate(bound[0]._schema_columns()):
+                reserve(_block_name(name, column._name, index))
+        else:
+            reserve(name)
+
+    # Only unnamed keys need generated labels. Reserve user labels first.
+    if any(key._name is None for key in keys):
+        used.update({_sanitize_user_name(label) for label in used if label is not None})
+    names = []
+    number = 1
+    for key in keys:
+        name = key._name
+        if name is None:
+            while True:
+                name = "key" if number == 1 else f"key{number}"
+                number += 1
+                if name not in used:
+                    used.add(name)
+                    break
+        names.append(name)
+    return keys, names
 
 
 def _bucket_storages(storages, nrows, *, track_row_keys=False):
@@ -72,12 +104,8 @@ def build_partition_index(
     track_row_keys=False,
     key_label="groupby key",
 ):
-    """Resolve group keys and bucket row indices in first-appearance order."""
+    """Bucket resolved group keys in first-appearance order."""
     nrows = len(table)
-    if isinstance(groupby, (str, Vector)):
-        groupby = [groupby]
-    groupby = [_columns.resolve_column(table, column) for column in groupby]
-
     for index, column in enumerate(groupby):
         if len(column) != nrows:
             raise SerifValueError(
@@ -96,7 +124,7 @@ def build_partition_index(
 def _make_group_slicer(source_column):
     """Return a schema-aware slicer for one aggregation source column."""
     schema = source_column.schema()
-    typed = schema is not None and schema.kind is not object
+    typed = schema is not None
     storage = source_column._storage
 
     def slicer(row_indices, name):
@@ -251,6 +279,19 @@ def _warn_empty_verdict_groups(
     )
 
 
+def _pick_schema(source, method, accessor, values):
+    """A positional pick keeps its source type, even if every pick is null."""
+    if accessor is not None or method not in ("first", "last"):
+        return None
+    schema = source.schema()
+    if schema is None or schema.nullable:
+        return schema
+    # An empty whole-table group produces one missing scalar.
+    if len(source) == 0 and values:
+        return Schema(schema.kind, True)
+    return schema
+
+
 def apply_aggregations(
     table,
     aggregations,
@@ -283,6 +324,16 @@ def apply_aggregations(
                     f"{len(source)} != table length {nrows}"
                 )
 
+            # A known transform violates the scalar contract even when
+            # no groups exist to run the usual result check.
+            if accessor_name is None and method_name in {
+                "unique", "sort_by", "dropna", "is_na", "copy", "to_object",
+                "cast", "fillna", "coalesce", "is_in", "is_type", "alias",
+            }:
+                raise SerifTypeError(
+                    f"{function_name}() is flat-only. {method_name}() "
+                    "returns a vector, not a scalar."
+                )
             if source.ndims() == 2:
                 if not allow_blocks:
                     raise SerifTypeError(
@@ -347,12 +398,9 @@ def apply_aggregations(
                         )
 
                 for index in range(width):
-                    base = (
-                        source_names[index]
-                        if source_names[index] is not None
-                        else f"col{index}_"
+                    output_schema = result_schema or _pick_schema(
+                        source_columns[index], method_name, accessor_name, fanned[index]
                     )
-                    output_schema = result_schema
                     if (
                         output_schema is None
                         and identity is not None
@@ -366,7 +414,7 @@ def apply_aggregations(
                             accessor_name,
                         )
                     yield (
-                        f"{aggregation_name}{base}",
+                        _block_name(aggregation_name, source_names[index], index),
                         fanned[index],
                         output_schema,
                     )
@@ -406,7 +454,9 @@ def apply_aggregations(
                         method_name,
                         function_name,
                     )
-                output_schema = result_schema
+                output_schema = result_schema or _pick_schema(
+                    source, method_name, accessor_name, output
+                )
                 if output_schema is None and identity is not None and output:
                     output_schema = Schema(bool, False)
                 if output_schema is None and infer_result_schema:

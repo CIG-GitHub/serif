@@ -16,8 +16,35 @@ result = left.inner_join(right, left_on='id', right_on='id')
 # Returns rows for id 2 and 3
 ```
 
-Matched key columns are de-duplicated: the result carries a single `id`
-column (from the left side), not `id` and `id__2`.
+### Which keys appear in the result?
+
+All three joins keep the left columns in order, followed by the remaining
+right columns in order. A key pair shares one output column only when
+both vectors are actual columns of their respective tables, their original
+names match, and the pairing is unambiguous. Two unnamed columns can
+also share a slot. In a full join the shared column carries the right key
+on right-only rows.
+
+An external vector can supply one key per row for matching. This includes
+a copy of a column, even if the copy has the same name and values. External
+vectors contribute no output columns and cannot replace or suppress a
+stored column. Add a computed key to the table first if you want to keep it.
+
+```python
+from serif import Table, Vector
+
+left = Table({"x": [1, 2]})
+right = Table({"k": [1, 7], "z": [10, 70]})
+key = Vector([1, 2], name="k")
+result = left.full_join(right, left_on=key, right_on="k")
+result.to_dict()
+# {"x": [1, 2, None], "k": [1, None, 7], "z": [10, None, 70]}
+```
+
+For composite keys, Serif applies this rule to each pair. Repeating an
+identical pair merges it once. If several same-named columns compete for
+one shared slot, all those columns remain separate. Use `result.cols(i)`
+to read them by position.
 
 ### Left Join
 
@@ -47,8 +74,9 @@ result = left.inner_join(right,
 
 ### Cardinality Expectations
 
-Joins validate key uniqueness with the `expect_left_unique` and
-`expect_right_unique` flags:
+Joins validate key uniqueness with `expect_left_unique` and
+`expect_right_unique`. Both require Python booleans. Passing a string like
+`"False"` raises `SerifTypeError`, even for empty inputs.
 
 ```python
 result = left.inner_join(right,
@@ -108,7 +136,13 @@ result = t.aggregate(
 # Columns: customer, amount_sum, amount_mean, amount_count
 ```
 
-Output column names are always explicit — whatever keys you provide in `aggregations`.
+`aggregate` and `window` preserve named keys and requested output names.
+Duplicate labels raise `SerifValueError` before callbacks run, even on
+empty input. This includes names formed by adding a block prefix to each
+column label. Choose a distinct name or prefix to resolve a collision.
+Distinct labels that share a dot accessor follow the usual ambiguity rules.
+Only unnamed grouping expressions get generated names (`key`, `key2`, ...).
+These skip labels and dot accessors already requested by the caller.
 
 To aggregate the entire table without grouping, omit `groupby` (or pass `None`):
 

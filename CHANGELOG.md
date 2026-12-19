@@ -1,5 +1,57 @@
 # Changelog
 
+## Unreleased
+
+### Breaking Changes
+
+- Parquet rejects timezone-aware datetimes, fold=1 and UTC-adjusted
+  logical timestamps. New naive timestamps explicitly carry local time
+  semantics. Legacy converted-type-only files keep their existing reading.
+- Empty grouped results reject known vector transforms as scalar reducers.
+- Empty vectors report shape `(0,)` and display their dtype. Columns without
+  a schema display as `untyped`. String values are quoted and escaped,
+  finite floats retain round-trip precision, and odd preview limits show
+  the extra head row.
+- `read_csv` now uses strict CSV parsing and rejects inferred floats that
+  overflow to infinity or underflow from a nonzero value to zero. The
+  `has_header` and `infer` flags require booleans. Use `infer=False` to keep
+  decoded fields as text, including whitespace and empty strings.
+- Results with rows and zero columns now raise `SerifValueError` to avoid
+  silently losing rows, including when projecting away the last column.
+- Grouped aggregations and windows reject duplicate output labels before
+  running callbacks. Only unnamed keys get generated names. Passing two
+  aggregation mappings to `aggregate` also raises.
+- Assignments and renames reject repeated destinations, including aliases
+  and equivalent negative indices. Boolean scalars cannot serve as positions
+  or slice bounds. Invalid `cols()` arguments now raise. Sort flags and
+  join uniqueness flags require booleans.
+- Ambiguous column access now raises `SerifKeyError`, including writes
+  and exact names that also identify another column through an alias.
+  For duplicate `x` columns at positions 0 and 1, use `.x__0` and `.x__1`.
+  The positional alias `col0_` now applies only if the first column has
+  no usable name. Use `t.cols(0)` for arbitrary first columns.
+  See [Naming](docs/naming.md#duplicates) for migration examples.
+- Implicit integer promotion to float or complex storage now raises
+  `SerifValueError` if it would round an integer. This includes edits to
+  other positions in the same vector. Use `dtype=object` to retain mixed
+  Python values or `.cast(float)` to request rounding explicitly.
+
+### Fixed
+
+- Boolean arithmetic, complex absolute values and value-dependent powers
+  preserve Python numeric results. Negating the minimum int64 widens safely.
+- Decimal128 reads and writes retain all 38 supported digits independently
+  of the active Decimal precision. See [the audit](docs/doctrine-audit.md).
+- Group keys and positional picks preserve known schemas across empty
+  and populated groups. Clarified that `first()` and `last()` keep nulls.
+- Multi-column batch writes capture their mask, position vector and source
+  vectors before editing. Swapping columns and updating a mask column in
+  the same statement now use the original values throughout.
+- Joins now retain source columns when a same-named external vector
+  supplies the matching key. Full joins no longer lose right-only keys
+  or fill a left column with values from an external right vector.
+  Shared keys retain declared object schemas even when no rows match.
+
 ## 0.3.2 – 2026-12-15
 
 This release makes `all()` and `any()` skip nulls like every other

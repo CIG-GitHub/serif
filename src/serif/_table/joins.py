@@ -1,10 +1,13 @@
 """Table join validation, matching, and result construction."""
 
+from collections import Counter
+
 from .._execution import DECLINED
 from .._vector import Schema
 from .._vector import temporal as _temporal
 from .._vector.selection import take_pad_storage
 from .._vector.selection import take_pad_values
+from .._validation import require_bool
 from ..errors import SerifKeyError
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
@@ -48,6 +51,8 @@ def _validate_join_keys(table, other, left_on, right_on):
     def get_column(source, column_spec, side_name):
         try:
             return _columns.resolve_column(source, column_spec)
+        except _columns.AmbiguousColumnError:
+            raise
         except (SerifKeyError, ValueError):
             raise _columns.missing_column_error(
                 column_spec if isinstance(column_spec, str) else "column",
@@ -181,6 +186,29 @@ def _raise_probe_diagnostic(probed):
         )
 
 
+def _shared_key_slots(left_columns, right_columns, pairs):
+    """Map left output positions to the right positions they represent."""
+    # Vector equality is elementwise. A copy can even share storage with
+    # its source, so only column identity establishes membership.
+    left_slots = {id(column): i for i, column in enumerate(left_columns)}
+    right_slots = {id(column): i for i, column in enumerate(right_columns)}
+    candidates = set()
+    for left, right in pairs:
+        i = left_slots.get(id(left))
+        j = right_slots.get(id(right))
+        if i is not None and j is not None and left._name == right._name:
+            candidates.add((i, j))
+
+    # Repeating the same pair is harmless. Competing pairs have no unique
+    # output slot, so keep the original columns separately.
+    left_counts = Counter(i for i, _ in candidates)
+    right_counts = Counter(j for _, j in candidates)
+    return {
+        i: j for i, j in candidates
+        if left_counts[i] == right_counts[j] == 1
+    }
+
+
 def _join(
     table,
     other,
@@ -194,6 +222,8 @@ def _join(
 ):
     """Shared orchestration for inner, left, and full joins."""
     Table = _table_class()
+    require_bool(expect_left_unique, "expect_left_unique")
+    require_bool(expect_right_unique, "expect_right_unique")
     pairs = _validate_join_keys(table, other, left_on, right_on)
     left_keys = [left_key for left_key, _ in pairs]
     right_keys = [right_key for _, right_key in pairs]
@@ -207,17 +237,8 @@ def _join(
     left_columns = tuple(iter_columns(table))
     right_columns = tuple(iter_columns(other))
 
-    # Drop a right column only when it is the resolved right key object and
-    # the corresponding left and right key names match. Duplicate names are
-    # legal, so name equality alone is insufficient.
-    drop_right_indices = {
-        index
-        for index, column in enumerate(right_columns)
-        if any(
-            column is right_key and left_key._name == right_key._name
-            for left_key, right_key in pairs
-        )
-    }
+    shared_keys = _shared_key_slots(left_columns, right_columns, pairs)
+    drop_right_indices = set(shared_keys.values())
 
     probed = DECLINED
     if len(pairs) == 1:
@@ -256,24 +277,13 @@ def _join(
         _raise_probe_diagnostic(probed)
     left_take, right_take = probed[1], probed[2]
 
-    # A de-duplicated key must still carry the right key on right-only rows,
-    # or a full join reports those keys as null.
-    coalesce_right = {}
-    if keep_unmatched_right:
-        for left_key, right_key in pairs:
-            if left_key._name != right_key._name:
-                continue
-            for index, column in enumerate(left_columns):
-                if column is left_key:
-                    coalesce_right[index] = right_key
-
     left_nullable_pad = keep_unmatched_right
     right_nullable_pad = keep_unmatched_left
     result_columns = [
         _coalesce_join_key(
-            column, coalesce_right[index], left_take, right_take,
+            column, right_columns[shared_keys[index]], left_take, right_take,
         )
-        if index in coalesce_right
+        if keep_unmatched_right and index in shared_keys
         else _gather_join_column(column, left_take, left_nullable_pad)
         for index, column in enumerate(left_columns)
     ]
@@ -309,13 +319,16 @@ def _coalesce_join_key(left_key, right_key, left_take, right_take):
         for left_value, right_value, left_index
         in zip(left_values, right_values, left_take)
     ]
-    return _wrap_join_column(values, left_key, True)
+    # An empty untyped key has no schema to contribute. Use the known
+    # side even when the join emits no rows.
+    source = left_key if left_key.schema() is not None else right_key
+    return _wrap_join_column(values, source, True)
 
 
 def _wrap_join_column(values, original_column, nullable_pad):
     """Wrap gathered values while preserving known source-column schema."""
     schema = original_column.schema()
-    if schema is None or schema.kind is object:
+    if schema is None:
         return Vector(values, name=original_column._name)
     return Vector._from_iterable_known_dtype(
         values,

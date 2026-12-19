@@ -1,8 +1,7 @@
 """Display and repr logic for Vector and Table."""
 
 from __future__ import annotations
-import math
-from datetime import date
+from datetime import date, datetime
 from typing import List
 from .naming import _get_reserved_names
 from .naming import _sanitize_user_name
@@ -74,82 +73,42 @@ def _needs_quote(name: str) -> bool:
     return False
 
 
-def _format_column(col, max_preview: int | None = None) -> List[str]:
-    """Returns a list of strings representing that column, truncated for display."""
-    # Use global default if not specified
-    if max_preview is None:
-        max_preview = _REPR_ROWS_DEFAULT // 2
-    
-    # Read only the positions that will be displayed. Some storage backends
-    # make whole-column conversion expensive even when the repr is tiny.
+def _format_cell(value):
+    """Keep dates compact and use Python's literal spelling for scalar data."""
+    if type(value) in (date, datetime):
+        return str(value)
+    return repr(value)
+
+
+def _format_column(col, limit: int | None = None) -> List[str]:
+    """Read only visible cells. Omission markers never pass through the data path."""
+    if limit is None:
+        limit = _REPR_ROWS_DEFAULT
     storage = col._storage
     length = len(storage)
-    if length > max_preview * 2:
-        preview = [storage[i] for i in range(max_preview)]
-        preview.append('...')
-        preview.extend(
-            storage[i] for i in range(length - max_preview, length))
-    else:
-        preview = [storage[i] for i in range(length)]
+    if length <= limit:
+        return [_format_cell(storage[i]) for i in range(length)]
 
-    # Type-sensitive formatting
-    out = []
-    for v in preview:
-        if v == '...':
-            out.append('...')
-        elif v is None:
-            out.append('None')
-        elif col._dtype and col._dtype.kind is float:
-            if not math.isfinite(v):
-                out.append(str(v))  # 'nan', 'inf', '-inf' — int(v) would raise
-            else:
-                out.append(f"{v:.1f}" if v == int(v) else f"{v:g}")
-        elif col._dtype and col._dtype.kind is int:
-            out.append(str(v))
-        elif col._dtype and col._dtype.kind is date:
-            out.append(v.isoformat())
-        elif col._dtype and col._dtype.kind is str:
-            # Pure str columns: no quotes (type already known from footer)
-            out.append(str(v) if v is not None else 'None')
-        else:
-            # Object type - quote strings to distinguish from other types
-            if isinstance(v, str):
-                out.append(repr(v))
-            else:
-                out.append(str(v))
-
-    # Align: numeric right, others left
-    max_len = max(len(s) for s in out) if out else 0
-    if col._dtype and col._dtype.kind in (int, float):
-        return [s.rjust(max_len) for s in out]
-    return [s.ljust(max_len) for s in out]
+    tail = limit // 2
+    out = [_format_cell(storage[i]) for i in range(limit - tail)]
+    out.append("...")
+    out.extend(_format_cell(storage[i]) for i in range(length - tail, length))
+    return out
 
 
-def _compute_headers(cols, col_indices):
+def _compute_headers(cols, col_indices, column_map):
     """Given Table columns and indices, returns display_names, sanitized_names, dtypes."""
     display_names = []
     sanitized_names = []
     dtypes = []
-    seen = set()
-
     for idx in col_indices:
         col = cols[idx]
-
-        # Display name
-        disp = col._name or ""
-        display_names.append(disp)
-
-        # Sanitized dot name
-        if col._name:
-            san = _sanitize_user_name(col._name)
-            if san is None:
-                san = f"col{idx}_"
-            elif san in seen:
-                san = _disambiguate(san, idx)
-            else:
-                seen.add(san)
-        else:
+        display_names.append(col._name)
+        san = _sanitize_user_name(col._name) if col._name is not None else None
+        if san is None:
             san = f"col{idx}_"
+        elif isinstance(column_map.get(san), tuple):
+            san = _disambiguate(san, idx)
         sanitized_names.append(san)
 
         dtypes.append(_dtype_str(col))
@@ -158,7 +117,7 @@ def _compute_headers(cols, col_indices):
 
 
 def _dtype_str(col, with_params: bool = False) -> str:
-    """Display string for a column's dtype: 'category', kind name, or 'object',
+    """Display string for a column's dtype: 'category', kind name, or 'untyped',
     with a '?' suffix when nullable.
 
     with_params adds the schema parameters some backends carry —
@@ -167,7 +126,7 @@ def _dtype_str(col, with_params: bool = False) -> str:
     which are exact; the per-column header tags stay family-level so
     column widths stay calm."""
     if not col._dtype:
-        return "object"
+        return "untyped"
     from serif._vector.categorical import _Category
     if isinstance(col, _Category):
         dtype_str = 'category'
@@ -191,10 +150,14 @@ def _category_order_str(categories: tuple, max_chars: int = 48) -> str:
     The '<' chain is the point — category order (not lexicographic) is what
     makes a categorical semantically different from str. Long lists elide
     the middle; the cardinality already lives in the 'category(N)' cell."""
-    full = ' < '.join(categories)
-    if len(full) <= max_chars:
+    labels = [
+        label if label.isidentifier() and label != "None" else repr(label)
+        for label in categories
+    ]
+    full = ' < '.join(labels)
+    if len(labels) <= 3 or len(full) <= max_chars:
         return full
-    return f"{categories[0]} < {categories[1]} < … < {categories[-1]}"
+    return f"{labels[0]} < {labels[1]} < … < {labels[-1]}"
 
 
 def _family_summary(cols) -> str:
@@ -206,7 +169,7 @@ def _family_summary(cols) -> str:
     footer is deliberately lossy: one entry per family, most-common first
     (ties keep column order), no counts (the R×C prefix carries scale),
     and no folding — the family vocabulary is closed (int, float, str,
-    bool, date, datetime, Decimal, category, object), so the line is
+    bool, date, datetime, Decimal, category, object, untyped), so the line is
     intrinsically bounded.
 
     Per-family marker — bare, '?', or '*':
@@ -234,7 +197,7 @@ def _family_summary(cols) -> str:
         elif col._dtype:
             family = col._dtype.kind.__name__
         else:
-            family = 'object'
+            family = 'untyped'
         nullable = bool(col._dtype and col._dtype.nullable)
         st = col._storage
         params = ((st._scale, st._precision)
@@ -289,7 +252,7 @@ class _SchemaView:
             return "# 0×0 table"
 
         shown = min(ncols, self._MAX_COLS)
-        disp, san, _ = _compute_headers(cols, list(range(shown)))
+        disp, san, _ = _compute_headers(cols, range(shown), self._tbl._column_map)
 
         # t._ is the exact view (the footer is deliberately lossy and points
         # here): dtypes carry schema params — Decimal(18,2)?, category(3) —
@@ -305,7 +268,7 @@ class _SchemaView:
 
         accessors = ["." + s for s in san]
         originals = [
-            repr(d) if d and _is_structural_change(d, s) else ""
+            repr(d) if d is not None and _is_structural_change(d, s) else ""
             for d, s in zip(disp, san)
         ]
 
@@ -355,40 +318,20 @@ def _header_rows(display_names, sanitized_names, dtypes):
     Returns (header_rows, show_types_in_header) where show_types_in_header indicates
     whether types are heterogeneous and shown per-column in the header.
     """
-    any_display = any(n for n in display_names if n != "...")
-    
-    # Only show dot-access row if there's a structural change, not just case
-    any_structural_change = any(
-        _is_structural_change(disp, san)
-        for disp, san in zip(display_names, sanitized_names)
-        if disp != "..." and san != "..."
-    )
-
-    # Check if types are homogeneous (excluding "...")
-    unique_types = set(dt for dt in dtypes if dt != "...")
-    show_types_in_header = len(unique_types) > 1
-
+    any_display = any(name is not None for name in display_names)
     rows = []
-
-    # Row 1: display names (quoted if needed)
     if any_display:
-        row = []
-        for name in display_names:
-            if name == "...":
-                row.append("...")
-            elif _needs_quote(name):
-                row.append(repr(name))
-            else:
-                row.append(name if name else "")
-        rows.append(row)
+        rows.append([
+            "" if name is None else repr(name) if _needs_quote(name) else name
+            for name in display_names
+        ])
 
-    # Row 2: sanitized names (only if structural change or no display names)
-    if any_structural_change or not any_display:
-        rows.append([("." + san) if san and san != "..." else san for san in sanitized_names])
+    if any(_is_structural_change(d, s) for d, s in zip(display_names, sanitized_names)):
+        rows.append(["." + san for san in sanitized_names])
 
-    # Row 3 (or 2): type annotations (only if heterogeneous)
+    show_types_in_header = len(set(dtypes)) > 1
     if show_types_in_header:
-        rows.append([f"[{dt}]" if dt != "..." else "..." for dt in dtypes])
+        rows.append([f"[{dt}]" for dt in dtypes])
 
     return rows, show_types_in_header
 
@@ -465,7 +408,7 @@ def _repr_vector(v) -> str:
     # Compute width: max of data and header (if present)
     data_width = max(len(s) for s in formatted) if formatted else 0
     header_width = 0
-    if v._name:
+    if v._name is not None:
         header_text = repr(v._name) if _needs_quote(v._name) else v._name
         header_width = len(header_text)
     
@@ -480,22 +423,18 @@ def _repr_vector(v) -> str:
     lines = []
 
     # Optional vector name
-    if v._name:
+    if v._name is not None:
         lines.append(header_text.ljust(width) if not v._dtype or v._dtype.kind not in (int, float) else header_text.rjust(width))
 
     lines.extend(formatted)
-    lines.append("")
+    if lines:
+        lines.append("")
     lines.append(_footer(v))
     return "\n".join(lines)
 
 
 def _repr_table(tbl) -> str:
     """Pretty repr for a 2D Table."""
-    
-    # Check if table has custom repr_rows setting
-    max_preview = None
-    if hasattr(tbl, '_repr_rows') and tbl._repr_rows is not None:
-        max_preview = tbl._repr_rows // 2
     
     metadata_cols = tbl._schema_columns()
     num_cols = len(metadata_cols)
@@ -512,7 +451,7 @@ def _repr_table(tbl) -> str:
 
     # Headers + dtypes
     disp, san, dtypes_displayed = _compute_headers(
-        metadata_cols, col_indices)
+        metadata_cols, col_indices, tbl._column_map)
 
     # Project only the visible columns from wide deferred tables. When every
     # column is visible, retain the established full-access latch so the source
@@ -522,20 +461,17 @@ def _repr_table(tbl) -> str:
     else:
         displayed_cols = list(tbl.cols())
     formatted_cols = [
-        _format_column(col, max_preview=max_preview)
+        _format_column(col, limit=tbl._repr_rows)
         for col in displayed_cols
     ]
 
-    # Insert "..." column if truncated
-    if truncated:
-        ellipsis_col = ["..." for _ in range(len(formatted_cols[0]))]
-        formatted_cols.insert(MAX_HEAD_COLS, ellipsis_col)
-        disp.insert(MAX_HEAD_COLS, "...")
-        san.insert(MAX_HEAD_COLS, "...")
-        dtypes_displayed.insert(MAX_HEAD_COLS, "...")
-
-    # Build header rows
+    # Build real headings first so a literal "..." remains a quoted label.
     header_rows, _ = _header_rows(disp, san, dtypes_displayed)
+    if truncated:
+        formatted_cols.insert(MAX_HEAD_COLS, ["..."] * len(formatted_cols[0]))
+        for row in header_rows:
+            row.insert(MAX_HEAD_COLS, "...")
+        dtypes_displayed.insert(MAX_HEAD_COLS, "...")
 
     # Align everything
     aligned_cols, aligned_headers = _align_columns(formatted_cols, header_rows, dtypes_displayed)

@@ -126,8 +126,6 @@ class Vector():
 
     @property
     def shape(self):
-        if not self._storage:
-            return tuple()
         return (len(self),)
 
     @property
@@ -459,20 +457,12 @@ class Vector():
             return
         
         # Allow numeric promotions: int -> float, float -> complex
-        if target_kind is float and self._dtype.kind is int:
-            values = (
-                float(x) if x is not None else None
-                for x in self._storage
-            )
-            self._storage = storage_from_known_iterable(values, target_kind)
-            self._dtype = Schema(float, self._dtype.nullable)
-        elif target_kind is complex and self._dtype.kind in (int, float):
-            values = (
-                complex(x) if x is not None else None
-                for x in self._storage
-            )
-            self._storage = storage_from_known_iterable(values, target_kind)
-            self._dtype = Schema(complex, self._dtype.nullable)
+        if (
+            (target_kind is float and self._dtype.kind is int)
+            or (target_kind is complex and self._dtype.kind in (int, float))
+        ):
+            self._storage = storage_from_known_iterable(self._storage, target_kind)
+            self._dtype = Schema(target_kind, self._dtype.nullable)
         elif target_kind is datetime and self._dtype.kind is date:
             values = (
                 datetime.combine(x, datetime.min.time())
@@ -517,6 +507,10 @@ class Vector():
         return _reductions.last(self)
 
     def sum(self):
+        """Sum known values. Float rounding may vary by backend.
+
+        Use v.math.fsum() for Python's high-accuracy float summation.
+        """
         return _reductions.sum(self)
 
     def constant(self, value, *, dtype=None, nullable=None):

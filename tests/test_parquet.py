@@ -82,7 +82,7 @@ def empty_vector(kind, nullable):
     schema = Schema(kind, nullable)
     if kind is Decimal:
         storage = DecimalStorage.from_iterable(
-            [], scale=2, precision=1, nullable=nullable)
+            [], scale=2, precision=2, nullable=nullable)
         return Vector._from_storage(storage, schema)
     return Vector([], dtype=schema)
 
@@ -888,10 +888,10 @@ class TestWriterCharacterization:
              parquet_mod._CT_DATE, parquet_mod._REP_OPTIONAL,
              None, None, None),
             ('datetime_required', parquet_mod._T_INT64,
-             parquet_mod._CT_TIMESTAMP_MICROS, parquet_mod._REP_REQUIRED,
+             None, parquet_mod._REP_REQUIRED,
              None, None, None),
             ('datetime_optional', parquet_mod._T_INT64,
-             parquet_mod._CT_TIMESTAMP_MICROS, parquet_mod._REP_OPTIONAL,
+             None, parquet_mod._REP_OPTIONAL,
              None, None, None),
             ('decimal_required', parquet_mod._T_FIXED_LEN_BYTE_ARRAY,
              parquet_mod._CT_DECIMAL, parquet_mod._REP_REQUIRED,
@@ -925,6 +925,8 @@ class TestWriterCharacterization:
                 leaf['precision'],
             ) == expected_column
 
+            if name in ('datetime_required', 'datetime_optional'):
+                assert leaf['logical_type']['adjusted'] is False
             column_metadata = chunk['meta_data']
             assert column_metadata['path_in_schema'] == [name]
             assert column_metadata['type'] == phys
@@ -1004,22 +1006,12 @@ class TestWriterCharacterization:
                 None,
                 datetime(2200, 6, 15, 12, 34, 56, 123457),
             ],
-            # fold=1 has no exact tick: the column falls back to TupleStorage
-            # and keeps the per-value encoder. The file can't carry fold, and
-            # == ignores it, so the values still read back equal.
-            'ts_fold': [
-                datetime(2024, 11, 3, 1, 30, fold=1),
-                None,
-                datetime(2024, 1, 1),
-            ],
             'amount': [Decimal('1.25'), None, Decimal('-2.50')],
         }
-        with pytest.warns(UserWarning, match='fold=1'):
-            table = Table(expected)
+        table = Table(expected)
         assert [type(table[name]._storage) for name in expected] == [
             DateStorage,
             DatetimeStorage,
-            TupleStorage,
             TupleStorage,
         ]
         path = tmp_path / 'object-backed.parquet'
@@ -1049,7 +1041,6 @@ class TestWriterCharacterization:
             table.to_parquet(str(path))
 
         assert [(kind, name) for _, kind, name, _ in calls] == [
-            (datetime, 'ts_fold'),
             (Decimal, 'amount'),
         ]
         result = Table.from_parquet(str(path))

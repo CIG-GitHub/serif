@@ -21,7 +21,7 @@ Supported column types (write & read):
     float     → DOUBLE
     str       → BYTE_ARRAY + ConvertedType=UTF8
     date      → INT32    + ConvertedType=DATE (days since 1970-01-01)
-    datetime  → INT64    + ConvertedType=TIMESTAMP_MICROS (µs since epoch)
+    datetime  → INT64    + TIMESTAMP(MICROS, isAdjustedToUTC=false) (µs since epoch)
 
     all-None  → INT32    + LogicalType=Null (every row null, no value bytes);
                            reads back as an all-None object column
@@ -37,9 +37,11 @@ import os as _os
 import struct as _struct
 import tempfile as _tempfile
 from datetime import date as _date, datetime as _datetime, timedelta as _timedelta
-from decimal import Decimal as _Decimal, ROUND_HALF_EVEN as _ROUND_HALF_EVEN
+from decimal import Decimal as _Decimal
 
 from .._execution import DECLINED
+from .._validation import reject_boolean_position
+from .._validation import require_table_shape
 from ..errors import SerifIndexError, SerifTypeError, SerifValueError
 from ..vector import Vector
 from .._vector.nullable import BitMask
@@ -55,6 +57,7 @@ from .._vector.storage import (
     StringStorage,
     TupleStorage,
     concatenate_storages,
+    decimal_coefficient,
 )
 
 # ---------------------------------------------------------------------------
@@ -429,7 +432,17 @@ def _enc_schema_element(name: str, phys_type, conv_type, rep_type,
     w.string(4, name)
     if num_children is not None:
         w.i32(5, num_children)
-    if conv_type is not None:
+    if conv_type == _CT_TIMESTAMP_MICROS:
+        # A naive wall time must not be advertised as a UTC instant.
+        unit = _ThriftWriter()
+        unit.struct(_TU_MICROS, bytes(1))
+        stamp = _ThriftWriter()
+        stamp.bool_(1, False)
+        stamp.struct(2, unit.stop())
+        logical = _ThriftWriter()
+        logical.struct(_LT_TIMESTAMP, stamp.stop())
+        w.struct(10, logical.stop())
+    elif conv_type is not None:
         w.i32(6, conv_type)
     return w.stop()
 
@@ -805,15 +818,11 @@ def _encode_object_storage_plain(storage, kind: type, col_name: str,
         return micros.tobytes()
 
     if kind is _Decimal:
-        multiplier = _Decimal(10) ** decimal_scale
         encoded = bytearray()
         for value in storage:
             if value is None:
                 continue
-            unscaled = int(
-                (value * multiplier).to_integral_value(
-                    rounding=_ROUND_HALF_EVEN)
-            )
+            unscaled = decimal_coefficient(value, decimal_scale)
             encoded.extend(unscaled.to_bytes(16, 'big', signed=True))
         return bytes(encoded)
 
@@ -856,17 +865,20 @@ def _encode_storage_plain(storage, kind: type, col_name: str,
 def _validate_storage_plain(storage, kind: type,
                             decimal_scale: int = None) -> None:
     """Surface value-dependent encoding failures before opening the file."""
+    if kind is _datetime and isinstance(storage, TupleStorage):
+        for value in storage:
+            if value is not None and (value.tzinfo is not None or value.fold):
+                raise SerifTypeError(
+                    "Parquet requires naive datetimes without fold=1. "
+                    "Convert timezone-aware or ambiguous values explicitly."
+                )
     if kind is not _Decimal or isinstance(storage, DecimalStorage):
         return
 
-    multiplier = _Decimal(10) ** decimal_scale
     for value in storage:
         if value is None:
             continue
-        unscaled = int(
-            (value * multiplier).to_integral_value(
-                rounding=_ROUND_HALF_EVEN)
-        )
+        unscaled = decimal_coefficient(value, decimal_scale)
         unscaled.to_bytes(16, 'big', signed=True)
 
 
@@ -926,12 +938,9 @@ def _encode_plain(values: list, kind: type, col_name: str,
     if kind is _Decimal:
         # Each value encodes as a 16-byte big-endian two's complement integer
         # (Parquet FIXED_LEN_BYTE_ARRAY DECIMAL, type_length=16).
-        multiplier = _Decimal(10) ** decimal_scale
         buf = bytearray()
         for val in values:
-            unscaled = int(
-                (val * multiplier).to_integral_value(rounding=_ROUND_HALF_EVEN)
-            )
+            unscaled = decimal_coefficient(val, decimal_scale)
             buf.extend(unscaled.to_bytes(16, 'big', signed=True))
         return bytes(buf)
 
@@ -1104,12 +1113,14 @@ def _col_parquet_type(col, col_name: str):
             for value in st:
                 if value is None:
                     continue
+                if not value.is_finite():
+                    raise SerifValueError(f"Column {col_name!r}: non-finite Decimal")
                 exponent = value.as_tuple().exponent
                 if exponent < 0:
                     scale = max(scale, -exponent)
 
             # Digits needed: significant digits + any extra scale padding
-            precision = 1
+            precision = max(1, scale)
             for value in st:
                 if value is None:
                     continue
@@ -1205,6 +1216,12 @@ def write_parquet(table, path: str) -> None:
     # Preserve the established validation order: every column's type is
     # checked before any value-dependent encoding error can surface.
     for info in col_infos:
+        if info['kind'] is _Decimal:
+            precision = info['decimal_precision']
+            if precision > 38:
+                raise OverflowError(f"Column {info['name']!r}: Decimal too big for decimal128")
+            if not 0 <= info['decimal_scale'] <= precision or precision < 1:
+                raise SerifValueError(f"Column {info['name']!r}: invalid Decimal scale or precision")
         _validate_storage_plain(
             info['col']._storage,
             info['kind'],
@@ -1402,7 +1419,7 @@ def _parse_timestamp_unit(data, pos: int):
     union of EMPTY structs, so the inner field id IS the unit
     (1=MILLIS, 2=MICROS, 3=NANOS).
     """
-    unit = None
+    unit = adjusted = None
     last = 0
     while True:
         b = data[pos]; pos += 1
@@ -1414,7 +1431,9 @@ def _parse_timestamp_unit(data, pos: int):
         if fid is None:
             fid, pos = _dec_i32(data, pos)
         last = fid
-        if fid == 2 and tc == _TC_STRUCT:
+        if fid == 1 and tc in (_TC_BOOL_TRUE, _TC_BOOL_FALSE):
+            adjusted = tc == _TC_BOOL_TRUE
+        elif fid == 2 and tc == _TC_STRUCT:
             inner_last = 0
             while True:
                 ib = data[pos]; pos += 1
@@ -1430,7 +1449,7 @@ def _parse_timestamp_unit(data, pos: int):
                 pos = _skip_field(data, pos, itc)
         else:
             pos = _skip_field(data, pos, tc)
-    return unit, pos
+    return unit, adjusted, pos
 
 
 def _parse_logical_type(data, pos: int):
@@ -1456,7 +1475,7 @@ def _parse_logical_type(data, pos: int):
         last = fid
         r['fid'] = fid
         if fid == _LT_TIMESTAMP and tc == _TC_STRUCT:
-            r['timestamp_unit'], pos = _parse_timestamp_unit(data, pos)
+            r['timestamp_unit'], r['adjusted'], pos = _parse_timestamp_unit(data, pos)
         else:
             pos = _skip_field(data, pos, tc)
     return r, pos
@@ -1696,6 +1715,15 @@ def _elem_to_kind(elem: dict):
             f"Schema element '{name}' is a group (no physical type); "
             "nested schemas are not supported."
         )
+
+    if lt and lt.get('fid') == _LT_TIMESTAMP:
+        # Logical annotations take precedence over legacy ConvertedType.
+        if lt.get('adjusted') is not False:
+            raise SerifTypeError(
+                f"Column {name!r}: UTC-adjusted or unspecified TIMESTAMP "
+                "cannot be read as naive datetime."
+            )
+        conv = None
 
     if conv is not None:
         if conv == _CT_DECIMAL:
@@ -2469,6 +2497,7 @@ class _ParquetSource:
 
 from ..table import Table as _Table
 from .._table.columns import adopt_columns as _adopt_table_columns
+from .._table.columns import mapped_column_index as _mapped_column_index
 from .._table.columns import resolve_column_key as _resolve_table_column
 
 
@@ -2550,9 +2579,7 @@ class _ParquetTable(_Table):
 
     def __getattr__(self, attr):
         if self._mat is None:
-            idx = self._column_map.get(attr)
-            if idx is None:
-                idx = self._column_map.get(attr.lower())
+            idx = _mapped_column_index(self._column_map, attr, self._schema_cols)
             if idx is not None:
                 return self._gather_column(idx)
         return _Table.__getattr__(self, attr)
@@ -2561,12 +2588,13 @@ class _ParquetTable(_Table):
         if self._mat is None:
             if isinstance(key, str):
                 return self._gather_column(
-                    _resolve_table_column(self._schema_cols, key))
-            if isinstance(key, tuple) and all(isinstance(k, str) for k in key):
+                    _resolve_table_column(self._schema_cols, key, self._column_map))
+            if isinstance(key, tuple) and key and all(isinstance(k, str) for k in key):
                 return _Table([self[name] for name in key])
         return _Table.__getitem__(self, key)
 
     def cols(self, key=None):
+        reject_boolean_position(key)
         if self._mat is None and isinstance(key, int):
             idx = key if key >= 0 else key + len(self._schema_cols)
             if not 0 <= idx < len(self._schema_cols):
@@ -2669,6 +2697,7 @@ def _read_parquet_eager(path: str):
     leaf_schemas = [s for s in schema_elems[1:] if s.get('type') is not None]
 
     if not leaf_schemas:
+        require_table_shape(file_meta.get('num_rows', 0), 0)
         return Table(())
 
     # Resolve Python type for each leaf schema element
@@ -2793,6 +2822,7 @@ def read_parquet(path: str):
         if schema.get('type') is not None
     ]
     if not leaf_schemas:
+        require_table_shape(file_meta.get('num_rows', 0), 0)
         return _Table(())
 
     columns = []

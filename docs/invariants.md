@@ -9,13 +9,39 @@ All elements share a single Python-native kind. The common kinds are
 `bytes` are also supported.
 
 Untyped construction infers one dtype from the complete input. Compatible
-Python numeric kinds promote normally; incompatible mixed kinds infer
+Python numeric kinds promote when exact. Incompatible mixed kinds infer
 `object`. Users may also opt out of typed operations explicitly with
 `v.to_object()`.
 
 An explicit or established non-object dtype is a constraint. Incompatible
 values raise instead of silently degrading the Vector to `object`. There is
-no implicit coercion except Python-standard numeric promotion.
+implicit numeric promotion only when the stored values survive exactly.
+
+### Integer precision during storage
+
+An integer must be exactly representable when stored as a float or the real
+part of a complex number. Otherwise Serif raises `SerifValueError`. This
+applies to inferred and declared schemas, including mixed numeric CSV
+columns. The final schema determines what needs checking. An object column
+can keep the original Python integer alongside a float.
+
+```python
+from serif import Vector
+
+n = 2**53 + 1
+v = Vector([n, 1])
+v[1] = 1.5                     # raises, v still contains [n, 1]
+Vector([2**60, 1.5])           # succeeds, this power of two fits exactly
+Vector([n, 1.5], dtype=object) # preserves both original values
+Vector([n]).cast(float)        # explicitly permits rounding to 2**53
+```
+
+On assignment, both incoming and retained values must fit. Replacing the
+large integer itself with a float is fine when all remaining integers fit.
+An explicit schema such as `dtype=float` still enforces exact storage.
+Use `.cast(float)` or `.cast(complex)` to request conversion with rounding.
+Python arithmetic and floating-point reductions retain their own rounding
+rules. Batch edits retain their documented partial progress.
 
 ## 2. A Table is a list of column vectors
 A table is:
@@ -33,6 +59,12 @@ Explicit mask vectors are the sanctioned path.
 (Row selection by integer-index lists exists but is discouraged and
 warns — see docs/gotchas.md.)
 
+Boolean scalars cannot stand in for integer positions. Sort flags
+(`reverse`, including each per-key flag, and `na_last`) and join uniqueness
+flags require actual booleans. A single assignment or rename must address
+each [destination](indexing.md#positions-masks-and-repeated-destinations)
+at most once.
+
 ## 4. Math preserves shape
 Elementwise operations require matching lengths.  
 The output length equals the input length.  
@@ -48,9 +80,12 @@ explicitly.
 
 ## 6. Column names do not need to be unique
 Tables may contain repeated names.  
-Dot-access always resolves to the first match.
-
-This is acceptable because explicit column selection by index is always available.
+A name or alias must identify exactly one column before a read or write.
+A literal label cannot override a competing alias. Choosing by column
+order could silently redirect a calculation or an edit after a reorder.
+Ambiguous access raises `SerifKeyError` with candidate labels and positions.
+Use `t.cols(i)`, `t[row, i]`, or the indexed dot accessors shown in `t._`.
+See [Naming](naming.md#duplicates).
 
 ## 7. Sanitized attribute names are purely syntactic sugar
 Dot-access names are derived from column names by a deterministic
@@ -67,7 +102,9 @@ Sanitized names never affect actual column names.
 - clean alignment  
 - not enough data to reconstruct via eval()  
 
-Human readability > round-trippability.
+String values are quoted and escaped. Missing values and omission markers
+remain unquoted. Finite floats retain enough digits to recover their value.
+The preview is for human inspection. It does not serialize the container.
 
 ## 9. Tables never infer dtypes from rows
 Rows are derived from columns.  
@@ -97,6 +134,11 @@ Table — rejects element assignment, column replacement, renames, and
 new, unfrozen objects.
 
 ## 14. Row cardinality does not define table schemas
+
+A positive row count with zero columns raises `SerifValueError`. Returning
+an empty table in that case would lose rows. Group keys and bound
+`first()` and `last()` picks preserve known source schemas, including
+object columns. A pick from empty input can introduce a null.
 Rows determine how many values a Table contains, not which columns exist.
 When an operation produces zero rows, every output column implied by that
 operation remains present with its name, order, and known dtype.
@@ -107,3 +149,33 @@ are computed from the join operation even when it emits no row pairs.
 An empty custom aggregation whose result dtype cannot be derived statically
 retains its declared column with an unresolved schema instead of dropping it.
 
+## 15. Floating-point reductions
+
+Ordinary floating-point reductions such as `sum()` and `mean()` may use
+different numerical algorithms and evaluation orders across backends.
+Floating-point addition rounds intermediate results. When large terms
+cancel, rounding can erase most of the answer.
+
+```python
+from serif import Vector
+
+v = Vector([1e16, 1.0, -1e16] * 10_000)
+v.sum()        # Backend-dependent. One NumPy run returned 476.0.
+v.math.fsum()  # 10000.0
+```
+
+The exact sum of each triple is 1. Adding 1 to 1e16 in binary64 rounds
+back to 1e16. Subtracting 1e16 then leaves zero. Grouping the additions
+differently can recover some or all of those ones. No fixed number of
+matching digits is guaranteed for ordinary reductions.
+
+For high-accuracy summation, `v.math.fsum()` follows Python's
+`math.fsum` over the non-null values in input order, including its
+errors, regardless of installed accelerators. For example, opposite
+infinities raise `ValueError` there.
+
+This exception covers rounding from floating-point reduction algorithms
+only. Backends must still preserve the selected values, null rules, result
+types, empty identities, exact integer sums and errors unrelated to
+rounding. It grants no permission to change stored values or silently
+narrow inputs.

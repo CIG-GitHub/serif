@@ -1,3 +1,4 @@
+from ._validation import require_table_shape
 from .vector import Vector
 from ._table import aggregation as _aggregation
 from ._table import coalesce as _coalesce
@@ -52,6 +53,7 @@ class Table(Vector):
         ):
             inner_lengths = [len(row) for row in initial]
             if len(set(inner_lengths)) == 1:
+                require_table_shape(len(initial), len(initial[0]))
                 # Uniform inner lengths → treat as row-major, transpose to columns
                 initial = [Vector(list(col)) for col in zip(*initial)]
             else:
@@ -240,11 +242,8 @@ class Table(Vector):
         """Return a NEW Table with columns renamed per {old: new}.
 
         Non-mutating (matches drop / pandas / polars). Keys may be:
-          - a column NAME (str): must match exactly ONE column. A name shared
-            by several columns is ambiguous and raises — rename it by index.
-          - a column INDEX (int): renames the column at that position; the
-            unambiguous way to target one of several same-named columns (and
-            the only way to reach the first of a duplicated name).
+          - a name or alias (str) identifying exactly one column
+          - a zero-based column index (int), including for duplicate names
 
         Renames resolve against the original layout (simultaneous), so
         {'a': 'b', 'b': 'c'} does not cascade. Raises SerifKeyError for a
@@ -258,7 +257,7 @@ class Table(Vector):
         Non-mutating — the original table is unchanged (like rename_columns).
         Names may be passed as varargs or a single
         list/tuple: `t.drop('a')`, `t.drop('a', 'b')`, `t.drop(['a', 'b'])`.
-        Raises SerifKeyError if any name is not a column.
+        Raises SerifKeyError if any name is missing or ambiguous.
         """
         return _columns.drop(self, *names)
 
@@ -452,10 +451,13 @@ class Table(Vector):
         Inner join two Tables on specified key columns.
         Only returns rows where keys match in both tables.
 
+        External Vectors (including copies) only match rows. Only actual
+        same-named key columns with a unique pairing share an output column.
+
         Args:
             other: Table to join with
-            left_on: Column name(s) or Vector(s) from left table
-            right_on: Column name(s) or Vector(s) from right table
+            left_on: Column name(s) or Vector(s) aligned to left rows
+            right_on: Column name(s) or Vector(s) aligned to right rows
             expect_left_unique: If True, raises if any left key appears more than once
             expect_right_unique: If True, raises if any right key appears more than once (default True)
 
@@ -476,10 +478,13 @@ class Table(Vector):
         Left join two Tables on specified key columns.
         Returns all rows from left table, with matching rows from right (or None for no match).
 
+        External Vectors (including copies) only match rows. Only actual
+        same-named key columns with a unique pairing share an output column.
+
         Args:
             other: Table to join with
-            left_on: Column name(s) or Vector(s) from left table
-            right_on: Column name(s) or Vector(s) from right table
+            left_on: Column name(s) or Vector(s) aligned to left rows
+            right_on: Column name(s) or Vector(s) aligned to right rows
             expect_left_unique: If True, raises if any left key appears more than once
             expect_right_unique: If True, raises if any right key appears more than once (default True)
 
@@ -503,10 +508,13 @@ class Table(Vector):
             - Matching rows combined
             - None where no match exists
 
+        External Vectors (including copies) only match rows. Only actual
+        same-named key columns with a unique pairing share an output column.
+
         Args:
             other: Table to join with
-            left_on: Column name(s) or Vector(s) from left table
-            right_on: Column name(s) or Vector(s) from right table
+            left_on: Column name(s) or Vector(s) aligned to left rows
+            right_on: Column name(s) or Vector(s) aligned to right rows
             expect_left_unique: If True, raises if any left key appears more than once
             expect_right_unique: If True, raises if any right key appears more than once (default False)
 

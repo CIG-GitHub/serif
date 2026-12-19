@@ -11,8 +11,17 @@ A vector repr includes:
 - ellipsis if truncated
 - footer: `# <length> element vector <dtype>`
 
-The head/tail count is `set_repr_rows() // 2`; the default of 12 total
-rows can be changed with `serif.set_repr_rows(n)`.
+The default limit is 12 data rows. Set it with `serif.set_repr_rows(n)`.
+An odd limit gives the extra row to the head. An empty vector has shape
+`(0,)` and keeps its dtype in the footer. `untyped` means no schema has
+been declared or inferred. An explicit `object` schema remains distinct.
+
+## Reading values
+
+Strings use Python quotes and escapes, so `'None'`, `None`, `''`, `' '`
+and `'...'` are distinct. Bare `...` marks omitted rows or columns.
+Finite floats use Python's shortest round-tripping representation, including
+the sign of zero. Custom objects control their own representation.
 
 Example:
        1
@@ -54,19 +63,14 @@ Example:
     # 1000×2 table <int, date>
 
 ### Footer dtype summary
-Per-column dtypes are summarized as `type:count` pairs, most common first,
-so the footer reads as an at-a-glance dominance summary. A count of one is
-dropped (the `:1` is noise), and a homogeneous table drops the count
-entirely — the total already lives in the `R×C` prefix. Ties keep column
-(first-appearance) order. With six or more distinct dtypes, the first four
-are shown and the rest fold into ` ...+N`, where the `...` signals there is
-more not shown and N (always ≥ 2) counts the hidden dtype groups:
+The footer lists type families in descending order of frequency. Ties
+keep first appearance. A question mark marks a uniformly nullable family.
+An asterisk means schemas within one family differ, for example in
+nullability or decimal precision. Use `t._` for individual schemas.
 
     # 1000000×2 table <int>
-    # 1000000×3 table <str, int, date>
-    # 1000000×9 table <str:6, int:2, date>
-    # 1000000×40 table <str:18, int:12, float:6, date:4>
-    # 1000000×95 table <str:50, int:20, float:10, date:5 ...+2>
+    # 1000000×3 table <str, int?, date>
+    # 1000000×9 table <str, int*, date>
 
 ## Schema listing: `t._`
 

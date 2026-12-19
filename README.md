@@ -40,11 +40,13 @@ t
 pip install serif
 ```
 
-Serif has no required runtime dependencies. Its pure-Python implementation
-defines the semantics; optional accelerators improve performance without
-changing behavior.
+Serif has no required runtime dependencies. Pure Python defines the
+semantics. Optional Rust, NumPy and PyArrow accelerators must preserve
+that contract or fall back to Python.
 
-NumPy and PyArrow are used when available, but only when they preserve the same Python values and behavior. Otherwise, Serif falls back to pure Python.
+[Ordinary floating-point reductions](docs/invariants.md#15-floating-point-reductions)
+may round differently across backends. With severe cancellation the difference
+can be large. Use `v.math.fsum()` for Python's high-accuracy summation.
 
 ```bash
 pip install "serif[numpy]"
@@ -117,8 +119,8 @@ sales.aggregate(
 )
 # customer  total      n
 # [str]     [int]  [int]
-# A           250      2
-# B           200      1
+# 'A'         250      2
+# 'B'         200      1
 #
 # 2×3 table <int, str>
 ```
@@ -129,10 +131,19 @@ sales.aggregate(
 from serif import read_csv, read_parquet
 
 t = read_csv("sales.csv")        # types inferred, headers sanitized for dot access
-t.to_parquet("sales.parquet")    # ints, dates, and nulls arrive intact
+t.to_parquet("sales.parquet")    # sales.csv has integer id and amount columns
 u = read_parquet("sales.parquet")
-recent = u[u.date >= cutoff]      # remaining columns load through this mask
+large_sales = u[u.amount >= 100]      # remaining columns load through this mask
 ```
+
+`read_csv` trims data fields, maps blank values to `None` and infers numbers.
+Use `read_csv("sales.csv", infer=False)` to keep every decoded field as text,
+including whitespace, empty strings and numeric spellings. CSV quotes are
+syntax in both modes. A blank record has zero fields. Short records are
+padded with `None`, so `a,` and `a` differ in text mode with two columns.
+Both modes use Python's strict CSV reader and reject extra fields.
+Numeric inference rejects overflow to infinity and underflow to zero.
+Ordinary decimal rounding follows Python float semantics.
 
 `read_parquet` reads the footer first and materializes columns only when they
 are touched. Boolean filtering stays ordinary Serif filtering: the concrete

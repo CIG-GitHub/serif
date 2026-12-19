@@ -1,5 +1,6 @@
 """Deferred boolean-mask Table coordination."""
 
+from .._validation import reject_boolean_position
 from ..errors import SerifIndexError
 from .._vector.selection import popcount
 from .._vector.storage import TupleStorage
@@ -171,14 +172,11 @@ class MaskedTable(Table):
     # ------------------------------------------------------------------
 
     def __getattr__(self, attr):
-        # Plain column names (and col{N}_ spellings — the captured map
-        # holds those too) gather one column. Everything else — indexed
-        # accessors ('name__5') and method fallbacks take
-        # Table's path, which may materialize; correct by default.
+        # Resolve even indexed accessors from the captured schema.
         if self._mat is None:
-            col_idx = self._column_map.get(attr)
-            if col_idx is None:
-                col_idx = self._column_map.get(attr.lower())
+            col_idx = _columns.mapped_column_index(
+                self._column_map, attr, self._captured
+            )
             if col_idx is not None:
                 return self._gather_column(col_idx)
         return Table.__getattr__(self, attr)
@@ -187,14 +185,15 @@ class MaskedTable(Table):
         if self._mat is None:
             if isinstance(key, str):
                 return self._gather_column(
-                    _columns.resolve_column_key(self._captured, key))
-            if isinstance(key, tuple) and all(isinstance(k, str) for k in key):
+                    _columns.resolve_column_key(self._captured, key, self._column_map))
+            if isinstance(key, tuple) and key and all(isinstance(k, str) for k in key):
                 # Multi-column selection: gather only the named columns.
                 # Table() copies each (O(1) share), same as the eager path.
                 return Table([self[col_name] for col_name in key])
         return Table.__getitem__(self, key)
 
     def cols(self, key=None):
+        reject_boolean_position(key)
         # Positional single-column access gathers just that column;
         # cols() / cols(slice) return several, so they materialize.
         if self._mat is None and isinstance(key, int):

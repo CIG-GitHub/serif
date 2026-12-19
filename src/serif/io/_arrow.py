@@ -111,7 +111,7 @@ def _target_type(t):
         return _pa.date32()
     # Nanos decline: the pure reader raises its truncation-refusal error,
     # exactly as it would with pyarrow absent. Semantics stay serif's.
-    if _pa.types.is_timestamp(t) and t.unit in ('us', 'ms'):
+    if _pa.types.is_timestamp(t) and t.tz is None and t.unit in ('us', 'ms'):
         return t
     # decimal128 only; decimal256 declines (serif has no 256-bit backend).
     if _pa.types.is_decimal(t) and t.bit_width == 128:
@@ -138,6 +138,9 @@ def try_read(path):
         return DECLINED
 
     schema  = pf.schema_arrow
+    if not len(schema):
+        # The pure reader checks the footer row count before returning 0x0.
+        return DECLINED
     targets = [_target_type(field.type) for field in schema]
     if any(target is DECLINED for target in targets):
         return DECLINED
@@ -282,11 +285,6 @@ def _to_vector(arr, name, nullable):
         kind, storage_class = _date, _DateStorage
     else:  # timestamp[us/ms], per _target_type
         kind, storage_class = _datetime, _DatetimeStorage
-        if t.tz is not None:
-            # The pure reader surfaces naive datetimes (µs since epoch,
-            # no zone). Cast tz-aware columns to naive in C so both paths
-            # agree; same underlying instant, same values out.
-            arr = arr.cast(_pa.timestamp(t.unit))
         if t.unit == 'ms':
             # Safe cast: an overflowing scale raises ArrowInvalid, which
             # declines the file like any other arrow conversion failure.

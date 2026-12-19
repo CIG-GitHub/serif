@@ -2,6 +2,9 @@
 
 from collections.abc import Iterable
 
+from .._validation import claim_target
+from .._validation import reject_boolean_position
+from .._validation import selector_schema
 from ..errors import SerifIndexError
 from ..errors import SerifKeyError
 from ..errors import SerifTypeError
@@ -69,20 +72,20 @@ class _BatchScope:
                 "Table is already inside a batch() scope; "
                 "nesting is not supported."
             )
+        # Stage fresh shells before granting write access. Existing column
+        # handles stay read-only, including handles from a previous batch.
+        columns = tuple(
+            column if column._owner is FROZEN else column.copy()
+            for column in table._storage
+        )
         token = _EditToken(table, _columns.refresh_column_map)
         table._batch_edit = token
         try:
-            for column in table._storage:
-                if column._owner is FROZEN:
-                    continue
-                private = getattr(column._storage, 'private_copy', None)
-                if private is not None:
-                    column._storage = private()
-                column._owner = token
+            _columns.adopt_columns(table, columns)
+            table._storage = TupleStorage.from_iterable(columns, nullable=False)
         except Exception:
             token.active = False
             table._batch_edit = None
-            _columns.adopt_columns(table)
             raise
         return table
 
@@ -125,40 +128,9 @@ def setattr(table, attr, value):
 
     # After initialization, check if setting an existing column
     if table._column_map is not None:
-        col_idx_indexed = _columns.resolve_indexed_attribute(
-            table._storage,
-            attr,
+        col_idx = _columns.mapped_column_index(
+            table._column_map, attr, table._storage
         )
-
-        if col_idx_indexed is not None:
-            # Replace the column at validated index
-            if not isinstance(value, Vector):
-                value = Vector(value)
-            else:
-                # Copy before storing: keeping the caller's object would
-                # alias table state to an external vector (and the rename
-                # below would mutate the caller's vector).
-                value = value.copy()
-
-            if table._storage and len(value) != table._length:
-                raise SerifValueError(
-                    f"Cannot assign column '{attr}': length {len(value)} "
-                    f"!= table length {table._length}"
-                )
-
-            columns = list(table._storage)
-            value._name = table._storage[col_idx_indexed]._name
-            columns[col_idx_indexed] = value
-            _columns.adopt_columns(table, (value,))
-            table._storage = TupleStorage.from_iterable(
-                tuple(columns),
-                nullable=False,
-            )
-            return
-
-        # Regular column lookup by name. Explicit None checks — a column
-        # at index 0 is a valid (falsy) lookup result.
-        col_idx = _columns.mapped_column_index(table._column_map, attr)
         if col_idx is not None:
             # Replace the column in _storage
             if not isinstance(value, Vector):
@@ -230,6 +202,7 @@ def setitem(table, key, value):
     n_cols = len(table._storage)
 
     if isinstance(col_spec, slice):
+        reject_boolean_position(col_spec)
         target_indices = list(range(n_cols)[col_spec])
     elif isinstance(col_spec, bool):
         raise SerifTypeError("Boolean values are not column indices")
@@ -241,14 +214,14 @@ def setitem(table, key, value):
         target_indices = [col_spec % n_cols]
     elif isinstance(col_spec, str):
         target_indices = [
-            _columns.resolve_column_key(table._storage, col_spec)
+            _columns.resolve_column_key(table._storage, col_spec, table._column_map)
         ]
     elif isinstance(col_spec, (tuple, list)):
         # Handle list of names/ints
         for column in col_spec:
             if isinstance(column, str):
                 target_indices.append(
-                    _columns.resolve_column_key(table._storage, column)
+                    _columns.resolve_column_key(table._storage, column, table._column_map)
                 )
             elif isinstance(column, bool):
                 raise SerifTypeError("Boolean values are not column indices")
@@ -266,6 +239,11 @@ def setitem(table, key, value):
                 )
     else:
         raise SerifTypeError(f"Invalid column index type: {type(col_spec)}")
+
+    if isinstance(col_spec, (list, tuple)):
+        seen = set()
+        for index in target_indices:
+            claim_target(seen, index, "column")
 
     if not target_indices:
         return  # No columns selected, nothing to do
@@ -383,6 +361,7 @@ def validate_assignment_rows(table, row_spec):
             )
         return
     if isinstance(row_spec, slice):
+        reject_boolean_position(row_spec)
         # Validate a zero step now, before any target column is rebuilt.
         try:
             row_spec.indices(nrows)
@@ -390,7 +369,7 @@ def validate_assignment_rows(table, row_spec):
             raise SerifValueError(str(exc)) from None
         return
     if isinstance(row_spec, Vector):
-        schema = row_spec.schema()
+        schema = selector_schema(row_spec)
         if schema.kind is bool:
             if len(row_spec) != nrows:
                 raise SerifValueError(
@@ -405,7 +384,7 @@ def validate_assignment_rows(table, row_spec):
                 "integer positions"
             )
     elif isinstance(row_spec, (list, tuple)):
-        if all(type(item) is bool for item in row_spec):
+        if isinstance(row_spec, list) and all(type(item) is bool for item in row_spec):
             if len(row_spec) != nrows:
                 raise SerifValueError(
                     f"Boolean mask length mismatch: {len(row_spec)} != {nrows}"
@@ -422,11 +401,13 @@ def validate_assignment_rows(table, row_spec):
             f"Invalid row selector type: {type(row_spec).__name__}"
         )
 
+    seen = set()
     for index in indices:
         if not (-nrows <= index < nrows):
             raise SerifIndexError(
                 f"Row index {index} out of range for table length {nrows}"
             )
+        claim_target(seen, index % nrows, "row")
 
 
 def write_column(table, col_idx, row_spec, value):
@@ -463,15 +444,22 @@ def write_columns(table, row_spec, assignments):
     """Apply one statement's column writes with the correct transaction scope."""
     assignments = tuple(assignments)
     if table._batch_edit is not None:
+        # A target may also be the mask, index vector, or a later source.
+        # Capture live buffers before the first write changes their values.
+        if len(assignments) > 1:
+            if isinstance(row_spec, Vector):
+                row_spec = row_spec.copy()
+            assignments = tuple(
+                (i, source.copy() if isinstance(source, Vector) else source)
+                for i, source in assignments
+            )
         # batch() intentionally retains statement progress when a later column
         # fails; its documented transaction boundary is the individual write.
         for col_idx, value in assignments:
             write_column(table, col_idx, row_spec, value)
         return
 
-    # Outside batch(), stage against local column clones. Even repeated target
-    # indices see earlier staged writes, but the Table remains untouched until
-    # every column assignment has succeeded.
+    # Outside batch(), publish staged columns only after every write succeeds.
     columns = list(table._storage)
     changed_indices = []
     for col_idx, value in assignments:
@@ -481,10 +469,9 @@ def write_columns(table, row_spec, assignments):
         columns[col_idx] = new_column
         changed_indices.append(col_idx)
 
-    final_indices = dict.fromkeys(changed_indices)
     _columns.adopt_columns(
         table,
-        (columns[col_idx] for col_idx in final_indices),
+        (columns[col_idx] for col_idx in changed_indices),
     )
     table._storage = TupleStorage.from_iterable(
         tuple(columns),

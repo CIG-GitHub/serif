@@ -96,6 +96,15 @@ def _pre_compute_op_schema(lhs_schema, rhs, op_func=None):
     if lhs_schema is None or lhs_schema.kind is object:
         return None
     lhs_kind = lhs_schema.kind
+    if op_func in (operator.pow, _reverse_pow):
+        # Infer value-dependent exponents. Keep known schemas even with
+        # no executing lanes when a scalar integer determines the result.
+        if op_func is operator.pow and type(rhs) in (int, bool):
+            if lhs_kind in (bool, int):
+                return Schema(float if rhs < 0 else int, lhs_schema.nullable)
+            if lhs_kind in (float, complex):
+                return lhs_schema
+        return None
 
     is_truediv = op_func is operator.truediv or op_func is _reverse_truediv
     Vector = _vector_class()
@@ -107,7 +116,9 @@ def _pre_compute_op_schema(lhs_schema, rhs, op_func=None):
         result_kind = promote_kinds(lhs_kind, rhs_schema.kind)
         if result_kind is None:
             return None
-        if is_truediv and result_kind in (bool, int):
+        if result_kind is bool:
+            result_kind = int
+        if is_truediv and result_kind is int:
             result_kind = float
         return Schema(
             result_kind,
@@ -118,7 +129,9 @@ def _pre_compute_op_schema(lhs_schema, rhs, op_func=None):
     result_kind = promote_kinds(lhs_kind, rhs_kind)
     if result_kind is None:
         return None
-    if is_truediv and result_kind in (bool, int):
+    if result_kind is bool:
+        result_kind = int
+    if is_truediv and result_kind is int:
         result_kind = float
     return Schema(result_kind, lhs_schema.nullable)
 
@@ -484,9 +497,29 @@ def elementwise_operation(vector, other, op_func, op_symbol):
 
 def unary_operation(vector, op_func):
     """Apply a unary operation to every non-null element."""
-    return vector._clone(
-        _python_ops.unary_storage(vector._storage, op_func)
-    )
+    schema = vector._dtype
+    if schema is not None:
+        if schema.kind is bool:
+            schema = Schema(int, schema.nullable)
+        elif schema.kind is complex and op_func is operator.abs:
+            schema = Schema(float, schema.nullable)
+    if schema is not vector._dtype:
+        return _vector_class()._from_iterable_known_dtype(
+            (None if value is None else op_func(value) for value in vector),
+            schema, name=vector._name,
+        )
+    try:
+        storage = _python_ops.unary_storage(vector._storage, op_func)
+    except OverflowError:
+        # Negating the minimum signed int64 needs Python integer storage.
+        from .storage import ArrayStorage
+        if not isinstance(vector._storage, ArrayStorage) or schema.kind is not int:
+            raise
+        return _vector_class()._from_iterable_known_dtype(
+            (None if value is None else op_func(value) for value in vector),
+            schema, name=vector._name,
+        )
+    return vector._clone(storage)
 
 
 def add(vector, other):

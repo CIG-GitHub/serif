@@ -18,8 +18,7 @@ the owner with `t.rename_columns({'old': 'new'})`; use
 ## Table
 - each column has its own name  
 - duplicate names allowed  
-- bare dot-access resolves to the first match; later duplicates get their
-  own indexed accessors (below)  
+- every member of a collision gets an indexed accessor (below)
 - attribute names are sanitized versions of original names  
 
 ### Sanitization pipeline (in order)
@@ -29,7 +28,8 @@ the owner with `t.rename_columns({'old': 'new'})`; use
    is a separator like any other, so `a__b`, `a _ b` and `a - b` all
    become `a_b`
 3. leading and trailing `_` stripped
-4. empty after sanitizing → positional accessor `col<idx>_`
+4. empty after sanitizing → positional accessor `col<idx>_`. For a named
+   column use `t.cols(idx)` to select by position regardless of its label.
 5. leading digit → `c` prefix (`2023 Revenue` → `c2023_revenue`)
 6. collision with a Vector/Table method or property → trailing `_`
    (for example, a column named `sum` is accessed as `.sum_`; a column named
@@ -38,15 +38,33 @@ the owner with `t.rename_columns({'old': 'new'})`; use
 
 ### Duplicates
 
-When two columns sanitize to the same accessor, the later column gets
-`<base>__<idx>` where `idx` is its **column position** (not a running
-counter) — a duplicate at position 5 is `.x__5`, not `.x__2`. Table
-construction warns when this happens. Because step 2 squeezes underscore
-runs, no sanitized name contains `__`, so a column literally named
-`x__1` (dot name `.x_1`) can never shadow a duplicate accessor.
+When several columns sanitize to the same accessor, bare access raises
+`SerifKeyError`. All members get indexed dot accessors. The suffix is the
+zero-based position in the current table, including for the first member.
+Construction can warn about collisions. Lookup enforces uniqueness even
+when warnings are disabled.
 
-Sanitized names do not replace the actual names. `t._` shows every
-column's accessor alongside its original name.
+```python
+from serif import Table
+
+t = Table({"Price ($)": [10], "price": [20]})
+t.price__0[0]       # 10
+t.price__1[0]       # 20
+t["Price ($)"][0]   # 10, a unique original name
+t[0, 1] = 25        # writes to the second column
+```
+
+Here `t.price`, `t["price"]` and `t[0, "price"] = 25` all raise. String
+selectors consider exact labels and case-insensitive accessors together.
+Two spellings for the same position count once. The rule applies to rows,
+deferred tables, projections, sorting, joins, grouping, rename and drop.
+Use `t.rename_columns({0: "list_price"})` to make future access unique.
+
+Indexed dot syntax checks the base name at the requested position.
+If a third column is literally named `price__1`, its dot spelling is
+`.price_1`. The string `"price__1"` then has two interpretations and
+raises. Use `t.price__1` for position 1 or `t.cols(2)` for the literal
+column. The schema view `t._` shows usable dot accessors.
 
 ## Practical consequences
 - weird user-provided column names are allowed

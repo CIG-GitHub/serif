@@ -109,8 +109,10 @@ t['a', 'b', 'c']
 Returns a new Table containing those columns (in order).
 
 **Name resolution:**
-- Full column names are always valid.
-- Disambiguated names are also valid (first occurrence of a duplicate name).
+- A string must identify a single position across original names and aliases.
+- Ambiguous keys raise `SerifKeyError` for reads and writes. Use a position
+  or a unique indexed spelling such as `t['x__0', 'x__1']`.
+  See [Naming](naming.md#duplicates) for literal names like `x__1`.
 - Python passes this as a single tuple key — no conflict with row indexing.
 
 #### Column index selection
@@ -137,8 +139,8 @@ t[mask]['x', 'y']
 ### 2.3 Two-Axis Indexing
 
 The tuple form `t[rows, cols]` is supported for reading and writing.
-For reads, rows are specified by integer or slice. For writes, boolean masks
-and integer-position collections are also valid row selectors. Columns use a
+Rows can be selected by integer, slice or boolean mask. Writes also accept
+integer-position collections as row selectors. Columns use a
 position, slice, exact/sanitized name, or a collection of names/positions.
 Named column selectors may come first (`t['b', 5]`); ambiguous integer/slice
 pairs are row-first.
@@ -161,26 +163,38 @@ t[1:3, 0:2] = 999    # a rectangular region
 t[t.a > 0, 'b'] = 0  # conditional owner-addressed write
 ```
 
-#### Mask reads compose; mask writes address the owner
+#### Positions, masks and repeated destinations
 
-Two-axis mask **reads** are not accepted. Compose the ordinary row filter with
-a column selection:
-
-```python
-t[mask, 'col']   # read raises
-t[mask]['col']   # filtered column value
-t['col'][mask]   # equivalent filtered column value
-```
-
-Two-axis mask **assignment** is the intentional exception because mutation must
-be owner-addressed:
+Use integers for positions and slice components. A scalar `True` or `False`
+raises `SerifTypeError`. A boolean list or vector selects rows by mask.
+An empty selector vector needs an explicit dtype, such as `Vector([], dtype=int)`.
+Use `t.cols()` for all columns, `t.cols(i)` for one position, or a slice
+for a range. Named access uses brackets.
 
 ```python
-t[mask, 'col'] = value   # valid; writes through the Table
-t[mask]['col'] = value   # raises; the read-out column is read-only
+t[mask, 'col']           # read the selected values
+t[mask]['col']           # equivalent read
+t[mask, 'col'] = value   # write through the owning table
 ```
 
-The complete row and column selector is validated before any write lands.
+Reads can repeat positions. In a single assignment every selected row
+position and column position must be unique within its axis, even when
+broadcasting one value or selecting zero rows. Serif checks the resolved
+positions before writing, including inside `batch()`.
+
+```python
+from serif import Table, Vector
+
+v = Vector([10, 20])
+v[[1, -1]]                 # 20, 20
+v[[1, -1]] = [30, 40]      # raises SerifValueError
+
+t = Table({"x": [1, 2]})
+t[:, ["x", 0]] = 3         # raises SerifValueError
+t.rename_columns({"x": "a", 0: "b"})  # raises SerifValueError
+```
+
+Separate statements can edit the same destination in sequence.
 
 ## 3. Recommended Idioms
 

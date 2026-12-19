@@ -8,12 +8,10 @@ Two tiers of guarantee (agreed doctrine):
     and all-null case, and every returned TYPE (python in → python out —
     np.float64 is a float subclass, so types are asserted with `is`).
 
-  * FSUM-ANCHORED for float sum/mean/stdev: the two paths may differ in
-    the last ULPs, so both are anchored against math.fsum (the exactly
-    rounded sum) instead of against each other. Note the direction: the
-    PURE sum path uses math.fsum on every supported Python version and is
-    often exactly rounded — the fast path trades those last ULPs
-    (numpy pairwise, O(log n)·ULP) for speed.
+  * Float reductions may use different algorithms. Compare accuracy
+    against a high-precision reference on each fixture. Cancellation can
+    amplify rounding far beyond a few ULPs of the result. Only the explicit
+    v.math.fsum() requests Python math.fsum semantics across backends.
 
 Never silently wrong: integer sums recover the exact bigint total from
 numpy's wrapping (modular) sum whenever the values' spread is narrower
@@ -488,7 +486,7 @@ def test_prod_fast_path_engages_and_declines_where_designed(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Float doctrine: both paths anchored against the exactly rounded sum
+# Float doctrine: compare each path with a high-accuracy reference
 # ---------------------------------------------------------------------------
 
 def test_float_sum_fsum_anchored():

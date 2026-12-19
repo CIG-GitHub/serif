@@ -3,7 +3,7 @@ import keyword
 import pytest
 from serif import Vector
 from serif.naming import _sanitize_user_name
-from serif import Table
+from serif import SerifKeyError, Table
 
 
 def test_sanitize_simple_name():
@@ -57,7 +57,11 @@ def test_table_duplicates_with_indexed_shape_name():
 			"total_cost": [3, 4],
 			"total_cost__1": [5, 6],
 		})
-	assert t.total_cost._name == "total cost"
+	with pytest.raises(SerifKeyError, match="ambiguous"):
+		_ = t.total_cost
+	with pytest.raises(SerifKeyError, match="ambiguous"):
+		_ = t["total_cost__1"]
+	assert t.total_cost__0._name == "total cost"
 	assert t.total_cost__1._name == "total_cost"
 	assert t.total_cost_1._name == "total_cost__1"
 
@@ -301,20 +305,16 @@ def test_table_getattr_starts_with_digit():
 	assert list(t.c1st_place) == [1, 2, 3]
 
 
-def test_table_getitem_priority():
-	"""Test that exact match takes priority over sanitized match"""
-	# Create a table where sanitized name might conflict - warning expected
-	col1 = Vector([1, 2, 3], name='first_name')
-	col2 = Vector([4, 5, 6], name='first name')  # Sanitizes to same thing
-	with pytest.warns(UserWarning, match="Duplicate column name 'first_name'"):
-		t = Table([col1, col2])
-	
-	# Exact matches should work
-	assert list(t['first_name']) == [1, 2, 3]
-	assert list(t['first name']) == [4, 5, 6]
-	
-	# Attribute access gets first match (first_name is exact)
-	assert list(t.first_name) == [1, 2, 3]
+def test_exact_name_cannot_override_a_competing_alias():
+    with pytest.warns(UserWarning, match="Duplicate column name 'first_name'"):
+        t = Table({"first_name": [1, 2, 3], "first name": [4, 5, 6]})
+
+    with pytest.raises(SerifKeyError, match="ambiguous"):
+        _ = t["first_name"]
+    with pytest.raises(SerifKeyError, match="ambiguous"):
+        _ = t.first_name
+    assert list(t.first_name__0) == [1, 2, 3]
+    assert list(t["first name"]) == [4, 5, 6]
 
 
 def test_table_empty_column_name():

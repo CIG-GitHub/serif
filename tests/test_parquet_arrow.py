@@ -323,14 +323,16 @@ def test_conformance_date64():
     }))
 
 
-def test_conformance_tz_aware_timestamp():
-    # Both readers surface the same NAIVE datetimes: the pure reader decodes
-    # raw UTC micros, the arrow path casts the zone away keeping the same
-    # stored instant.
-    _conform_foreign(pa.table({
+def test_reject_tz_aware_timestamp(tmp_path):
+    path = tmp_path / "instant.parquet"
+    pq.write_table(pa.table({
         'ts': pa.array([datetime(2024, 1, 1, 12, 30), None],
                        type=pa.timestamp('us', tz='America/New_York')),
-    }))
+    }), path)
+    assert _arrow.try_read(path) is DECLINED
+    for read in (_read_pure, parquet_mod.read_parquet, parquet_mod._read_parquet_eager):
+        with pytest.raises(SerifTypeError, match="UTC-adjusted"):
+            read(path)
 
 
 def test_conformance_millisecond_timestamp():
@@ -553,3 +555,20 @@ def test_arrow_declines_garbage_file():
         assert _arrow.try_read(path) is DECLINED
     finally:
         os.unlink(path)
+
+
+def test_chunked_dictionary_row_groups_and_mask(tmp_path):
+    path = tmp_path / "chunks.parquet"
+    labels = pa.chunked_array([
+        pa.array(["b", None, "a"]).dictionary_encode(),
+        pa.array(["a", "b", "c"]).dictionary_encode(),
+    ])
+    pq.write_table(pa.table({"label": labels, "i": list(range(6))}),
+                   path, row_group_size=3)
+    direct = _arrow.try_read(path)
+    assert direct is not DECLINED
+    assert list(direct.label) == ["b", None, "a", "a", "b", "c"]
+    lazy = parquet_mod.read_parquet(path)
+    subset = lazy[lazy.i >= 1]
+    assert list(subset.label) == [None, "a", "a", "b", "c"]
+    assert subset.label.schema() == direct.label.schema()

@@ -2,6 +2,9 @@
 
 import warnings
 
+from .._validation import reject_boolean_position
+from .._validation import selector_schema
+from .._validation import require_table_shape
 from ..errors import SerifKeyError
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
@@ -23,7 +26,7 @@ def _masked_table_class():
 
 def _is_boolean_mask(key):
     if isinstance(key, Vector):
-        return key.schema().kind == bool
+        return selector_schema(key).kind is bool
     return (
         isinstance(key, list)
         and {type(element) for element in key} == {bool}
@@ -45,12 +48,13 @@ def _is_column_name_sequence(key):
 
 def getitem(table, key):
     """Select columns, rows, or cells with Table's existing precedence."""
+    reject_boolean_position(key)
     key = table._check_duplicate(key)
 
     # Handle string indexing for column names
     if isinstance(key, str):
         return table._storage[
-            _columns.resolve_column_key(table._storage, key)
+            _columns.resolve_column_key(table._storage, key, table._column_map)
         ]
 
     # Handle tuple/list of strings for multi-column selection.
@@ -60,6 +64,7 @@ def getitem(table, key):
         # unnamed) and a missing name raises SerifKeyError instead of being
         # silently dropped. Table() copies its inputs, so no aliasing.
         Table = _table_class()
+        require_table_shape(len(table), len(key))
         return Table([table[col_name] for col_name in key])
 
     if isinstance(key, tuple):
@@ -79,6 +84,8 @@ def getitem(table, key):
         # 2D indexing: [row_spec, col_spec]
         # Support both [rows, cols] and [cols, rows] by checking types
         row_spec, col_spec = key
+        reject_boolean_position(row_spec)
+        reject_boolean_position(col_spec)
 
         # Determine which is rows and which is columns. Boolean masks are
         # unambiguously row selectors; recognizing them here permits both
@@ -114,6 +121,7 @@ def getitem(table, key):
             # Column slice by index
             selected = row_sliced.cols()[col_spec]
             Table = _table_class()
+            require_table_shape(len(row_sliced), len(selected))
             return Table(selected)
         if isinstance(col_spec, str):
             # Single column by name
@@ -163,7 +171,7 @@ def getitem(table, key):
     # NOT RECOMMENDED
     if (
         isinstance(key, Vector)
-        and key.schema().kind == int
+        and selector_schema(key).kind is int
         and not key.schema().nullable
     ):
         if len(table) > 1000:

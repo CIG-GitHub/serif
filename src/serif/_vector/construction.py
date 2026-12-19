@@ -9,6 +9,8 @@ from .dtype import infer_dtype
 from .dtype import infer_kind
 from .dtype import promote_dtype
 from .dtype import validate_scalar
+from .mutation import _is_editable
+from .storage import private_storage
 from .storage import storage_from_dense_materialized
 from .storage import storage_from_known_iterable
 from .storage import storage_from_repeated
@@ -230,7 +232,11 @@ def copy(vector, new_values=None, name=...):
     use_name = vector._name if name is ... else name
     if vector._dtype is not None:
         if new_values is None:
-            return vector._clone(vector._storage, name=use_name)
+            # A live batch column may change its buffers after this snapshot.
+            storage = vector._storage
+            if _is_editable(vector):
+                storage = private_storage(storage)
+            return vector._clone(storage, name=use_name)
         kind = vector._dtype.kind
         return vector._clone(
             storage_from_known_iterable(new_values, kind),

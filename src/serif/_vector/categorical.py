@@ -21,6 +21,7 @@ from .storage import ArrayStorage
 from .storage import concatenate_storages
 from .dtype import Schema
 from .selection import take_storage
+from .._validation import require_bool
 from ..errors import SerifValueError, SerifTypeError
 
 
@@ -151,7 +152,7 @@ class _Category(Vector):
         yield from self._storage
 
     def __getitem__(self, key):
-        if isinstance(key, int):
+        if isinstance(key, int) and not isinstance(key, bool):
             return self._storage[key]
 
         # Apply the shared indexing rules to integer codes. This preserves
@@ -453,6 +454,8 @@ class _Category(Vector):
 
     def sort_by(self, reverse=False, na_last=True):
         from .transforms import _null_sort_flag
+        require_bool(reverse, "reverse")
+        require_bool(na_last, "na_last")
         n = len(self)
         key_fn = lambda i: (
             _null_sort_flag(self._code_storage.is_null(i), reverse, na_last),

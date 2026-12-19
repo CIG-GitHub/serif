@@ -3,8 +3,8 @@
 serif is "Python semantics first": known values use Python operations and
 truthiness. A null is a *position with no value* — "we don't know what this
 is." Element-wise operations propagate that uncertainty, and logical
-operators use Kleene three-valued logic. Reductions summarize the known
-values and discard the unknowns. Joins and filter masks require a
+operators use Kleene three-valued logic. Summary reductions skip unknowns.
+Positional picks keep them. Joins and filter masks require a
 positively true match, following SQL row-matching semantics.
 
 ## The doctrine (three rules)
@@ -14,8 +14,8 @@ positively true match, following SQL row-matching semantics.
 > null. Boolean `&` and `|` use Kleene logic: a known false settles AND;
 > a known true settles OR.
 >
-> **Reductions discard unknowns.**
-> Every reduction (`sum`, `count`, `min`, `max`, statistics, `all`, and
+> **Summary reductions discard unknowns. Positional picks keep them.**
+> Each summary reduction (`sum`, `count`, `min`, `max`, statistics, `all`, and
 > `any`) skips nulls and reduces the known values. With no known values,
 > it returns its identity where one exists (`sum` → `0`, `count` → `0`,
 > `all` → `True`, `any` → `False`) or `None` otherwise. `all()` / `any()`
@@ -96,7 +96,13 @@ only absence obeys the doctrine.) Every other dtype raises `SerifTypeError`:
 
 ## Aggregations
 
-Every reduction skips nulls, then reduces what remains. If nothing
+`first()` and `last()` take the value at the selected position, including
+a null. Both return `None` on empty input. For example,
+`Vector([None, 2]).first()` returns `None`. Use `v.dropna().first()` for
+the first known value. Grouped and window picks follow the same rule,
+so a block pick takes all its values from the same row.
+
+A summary reduction skips nulls, then reduces what remains. If nothing
 remains, the result is the reduction's identity where one exists, or
 `None` otherwise. An empty vector and an all-null vector therefore give
 the same result:
@@ -136,9 +142,10 @@ original data, while the calculation summarizes only complete observations.
 
 `v.mean()` aliases `v.stats.mean()` and `v.std()` aliases the sample
 `v.stats.stdev()`. Use `v.stats.pstdev()` when the observations are the entire
-population. NumPy may accelerate fixed-width statistics; discrete results
-retain exact Python semantics, while floating reductions can differ in their
-last bits because reduction order is not numerically associative.
+population. NumPy may accelerate fixed-width statistics. All paths reduce
+the same known values. [Floating-point reductions](invariants.md#15-floating-point-reductions)
+may differ substantially under cancellation. For a high-accuracy sum of
+the known values, use `v.math.fsum()`.
 
 ### `all()` / `any()`: reduce the known values
 

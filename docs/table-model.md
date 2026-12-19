@@ -1,7 +1,10 @@
 # Table Model
 
 A Table is a list of equal-length vectors.  
-It is column-major by design.
+It is column-major by design. Columns carry the row count. A table with
+zero rows can have any number of columns, including zero. A table with
+rows needs at least one column. Dropping the last column of a populated
+table or transposing a zero-row table with columns raises `SerifValueError`.
 
 ## 1. Construction
 Tables are built via:
@@ -15,7 +18,8 @@ However built, the table stores columns.
 
 ## 2. Access
 `table[i]` → i-th row (tuple-like)  
-`table['colname']` → first matching column vector  
+`table['colname']` → a unique column vector, or `SerifKeyError` on ambiguity
+
 `table[index]` (int) → row  
 `table[mask]` → filtered table
 
