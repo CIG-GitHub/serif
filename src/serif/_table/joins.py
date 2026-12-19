@@ -277,16 +277,27 @@ def _join(
         _raise_probe_diagnostic(probed)
     left_take, right_take = probed[1], probed[2]
 
+    # With a unique right side each left row contributes at most one row,
+    # in order. Equal lengths therefore prove an identity gather unless
+    # unmatched right rows could have filled gaps. copy() snapshots live
+    # batch buffers and shares immutable storage everywhere else.
+    reuse_left = (
+        expect_right_unique and not keep_unmatched_right
+        and len(left_take) == len(table)
+    )
     left_nullable_pad = keep_unmatched_right
     right_nullable_pad = keep_unmatched_left
-    result_columns = [
-        _coalesce_join_key(
-            column, right_columns[shared_keys[index]], left_take, right_take,
-        )
-        if keep_unmatched_right and index in shared_keys
-        else _gather_join_column(column, left_take, left_nullable_pad)
-        for index, column in enumerate(left_columns)
-    ]
+    result_columns = []
+    for index, column in enumerate(left_columns):
+        if reuse_left and column.schema() is not None:
+            gathered = column.copy()
+        elif keep_unmatched_right and index in shared_keys:
+            gathered = _coalesce_join_key(
+                column, right_columns[shared_keys[index]], left_take, right_take,
+            )
+        else:
+            gathered = _gather_join_column(column, left_take, left_nullable_pad)
+        result_columns.append(gathered)
     result_columns.extend(
         _gather_join_column(column, right_take, right_nullable_pad)
         for index, column in enumerate(right_columns)
