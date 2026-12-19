@@ -312,6 +312,18 @@ def _gather_join_column(original_column, indices, nullable_pad):
 
 def _coalesce_join_key(left_key, right_key, left_take, right_take):
     """Gather a shared key from the left side, or the right where unmatched."""
+    schema = left_key.schema()
+    if schema is not None:
+        left, right = left_key._storage, right_key._storage
+        ticks = _temporal.tick_pair(left, right)
+        fast = _dispatch.coalesce_join_key(
+            *(ticks if ticks is not None else (left, right)), left_take, right_take,
+        )
+        if fast is not DECLINED:
+            if ticks is not None:
+                fast = type(left)(fast._data, fast._mask)
+            return left_key._clone(fast, dtype=Schema(schema.kind, True))
+
     left_values = take_pad_values(left_key._storage, left_take)
     right_values = take_pad_values(right_key._storage, right_take)
     values = [

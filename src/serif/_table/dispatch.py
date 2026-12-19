@@ -83,3 +83,9 @@ def grouped_sums(key_source, value_sources):
     from ._arrow import aggregation
 
     return aggregation.grouped_sums(key_source, value_sources)
+
+
+def coalesce_join_key(left, right, li, ri):
+    from ._rust import joins
+
+    return joins.coalesce(left, right, li, ri)

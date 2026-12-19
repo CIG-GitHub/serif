@@ -268,3 +268,17 @@ def test_off_switch_declines(monkeypatch):
     ints = Table({'k': [1, 2]}).k._storage
     monkeypatch.setattr(rust_joins, '_USE_RUST', False)
     assert rust_joins.probe_int64(ints, ints, False, True, False, False) is DECLINED
+
+
+@pytest.mark.parametrize('kind', [int, date])
+def test_native_full_keys_preserve_nulls_and_duplicates(kind, monkeypatch):
+    def key(i):
+        return date(2025, 1, i) if kind is date else i
+
+    make = _join('full_join', [key(1), None, key(1), key(3)],
+                 [None, key(1), key(2), key(1), None, key(4)], False, False, kind)
+    expected = _all_pure(make, monkeypatch)
+    from serif._table import joins
+
+    monkeypatch.setattr(joins, 'take_pad_values', lambda *_: pytest.fail('boxed keys'))
+    _assert_tables_identical(expected, make())

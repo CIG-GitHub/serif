@@ -6,6 +6,9 @@ duplicate diagnostics. int64 keys and int32 keys (date32 day ticks) each
 have their own entry point; both sides must share one width.
 """
 
+from array import array
+
+from ..._vector.nullable import BitMask
 from ..._execution import DECLINED
 from ..._vector.storage import ArrayStorage
 from . import _rs
@@ -59,3 +62,20 @@ def probe_int64(
     if result[0] == 'right_dup':
         return 'right_dup', (result[1],), result[2]
     return 'left_dup', (result[1],), None
+
+
+def coalesce(left, right, li, ri):
+    """Combine keys using the native probe's contiguous row indices."""
+    if not _USE_RUST or not isinstance(li, memoryview) or not isinstance(ri, memoryview):
+        return DECLINED
+    a, b = _keys(left), _keys(right)
+    if a is None or b is None or a[0].typecode != b[0].typecode or not len(li):
+        return DECLINED
+    code = a[0].typecode
+    kernel = getattr(_rs, 'coalesce_int64' if code == 'q' else 'coalesce_int32', None)
+    if kernel is None:
+        return DECLINED
+    output = array(code, [0]) * len(li)
+    bits = kernel((*a, li), (*b, ri), output)
+    mask = None if bits is None else BitMask(bytearray(bits), len(li))
+    return ArrayStorage(output, mask)

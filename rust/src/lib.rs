@@ -11,6 +11,7 @@ use pyo3::prelude::*;
 mod buffers;
 mod filter;
 mod float_sum;
+mod gather;
 mod grouping;
 mod int_math;
 mod int_sum;
@@ -28,6 +29,8 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(filter::filter_int64, m)?)?;
     m.add_function(wrap_pyfunction!(filter::filter_float64, m)?)?;
     m.add_function(wrap_pyfunction!(int_sum::masked_int_sum, m)?)?;
+    m.add_function(wrap_pyfunction!(gather::coalesce_int64, m)?)?;
+    m.add_function(wrap_pyfunction!(gather::coalesce_int32, m)?)?;
     m.add_class::<grouping::IntGroups>()?;
     Ok(())
 }
