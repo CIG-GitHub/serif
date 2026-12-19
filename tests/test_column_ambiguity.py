@@ -20,7 +20,7 @@ def collision(*names):
     (("Code", "CODE"), "code"),
     (("sum", "Sum!"), "sum_"),
     (("class", "Class!"), "class_"),
-    (("a__2", "A__2"), "a__2_"),
+    (("a__2", "A__2"), "a_2"),
 ])
 def test_all_colliding_accessors_are_indexed(names, alias):
     t = collision(*names)
@@ -93,7 +93,7 @@ def test_literal_indexed_name_cannot_redirect_a_string_write():
     with pytest.raises(SerifKeyError, match="ambiguous"):
         t[0, "x__1"] = 99
     assert t.x__1 is t.cols(1)
-    assert t.x__1_ is t.cols(2)
+    assert t.x_1 is t.cols(2)
     assert list(t[0]) == [1, 2, 3]
 
 
@@ -141,10 +141,10 @@ def test_positional_alias_cannot_shadow_an_unrelated_label():
 def test_unique_indexed_spelling_and_literal_collision():
     t = Table({"id": [1], "id__0": [2]})
     assert t.id__0 is t.cols(0)
-    assert t.id__0_ is t.cols(1)
+    assert t.id_0 is t.cols(1)
     with pytest.raises(SerifKeyError, match="ambiguous"):
         _ = t["id__0"]
-    assert list(t["id__0_"]) == [2]
+    assert list(t["id_0"]) == [2]
 
 
 def test_batch_rename_rebuilds_collision_map_and_keeps_old_snapshot():

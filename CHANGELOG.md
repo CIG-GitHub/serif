@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.2 – Unreleased
+## Unreleased
 
 ### Breaking Changes
 
@@ -35,21 +35,6 @@
   `SerifValueError` if it would round an integer. This includes edits to
   other positions in the same vector. Use `dtype=object` to retain mixed
   Python values or `.cast(float)` to request rounding explicitly.
-- `all()` and `any()` now skip nulls and reduce the known values, like
-  `sum()` and every other reduction, instead of folding with Kleene logic.
-  `Vector([True, None]).all()` is now `True` (was `None`), and
-  `Vector([False, None]).any()` is now `False` (was `None`). Neither
-  returns `None` any more. Element-wise `&`, `|` and `~` keep Kleene
-  logic. For the old strict reading, where a null counts against the
-  verdict, use `v.fillna(False).all()`.
-- With no known values, `all()` returns `True` and `any()` returns
-  `False`, and both warn `SerifEmptyReductionWarning`. An all-null vector
-  now warns exactly as an empty one does. In `aggregate()` and `window()`,
-  groups with no known values return the identity (was `None`) and are
-  named in the warning, and bound `all`/`any` outputs are non-nullable.
-- `on_empty=` is replaced by `warn_on_empty=True/False`, which only turns
-  the warning off and no longer chooses the result. It accepts only
-  `True` or `False`.
 
 ### Fixed
 
@@ -66,6 +51,39 @@
   supplies the matching key. Full joins no longer lose right-only keys
   or fill a left column with values from an external right vector.
   Shared keys retain declared object schemas even when no rows match.
+
+## 0.3.2 – 2026-12-15
+
+This release makes `all()` and `any()` skip nulls like every other
+reduction, writes all-null columns to Parquet, and hardens the built-in
+Parquet reader against malformed files.
+
+### Breaking Changes
+
+- `all()` and `any()` now skip nulls and reduce the known values, like
+  `sum()` and every other reduction, instead of folding with Kleene logic.
+  `Vector([True, None]).all()` is now `True` (was `None`), and
+  `Vector([False, None]).any()` is now `False` (was `None`). Neither
+  returns `None` any more. Element-wise `&`, `|` and `~` keep Kleene
+  logic. For the old strict reading, where a null counts against the
+  verdict, use `v.fillna(False).all()`.
+- With no known values, `all()` returns `True` and `any()` returns
+  `False`, and both warn `SerifEmptyReductionWarning`. An all-null vector
+  now warns exactly as an empty one does. In `aggregate()` and `window()`,
+  groups with no known values return the identity (was `None`) and are
+  named in the warning, and bound `all`/`any` outputs are non-nullable.
+- `on_empty=` is replaced by `warn_on_empty=True/False`, which only turns
+  the warning off and no longer chooses the result. It accepts only
+  `True` or `False`.
+- Column dot names now collapse runs of underscores, like any other run of
+  separators: `a__b`, `a _ b` and `a - b` all become `.a_b` (`a__b` used
+  to stay `.a__b`). A column named `total__abc` is now `t.total_abc`;
+  `t['total__abc']` still works. Because no dot name contains `__` any
+  more, the trailing `_` that names shaped like `<name>__<digits>` used to
+  get is gone: a column named `x__1` is now `.x_1` (was `.x__1_`), and
+  `<name>__<position>` belongs only to duplicate-column accessors.
+
+### Fixed
 
 - `to_parquet()` now writes a column that is None in every row. Such a
   column has no value to type it, so it infers as `object`, and the writer

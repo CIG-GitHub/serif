@@ -60,7 +60,7 @@ fn portable(data: &[f64], bits: Option<&[u8]>) -> Option<(f64, usize)> {
         return sum.finish(count);
     }
     let mut lanes = [Sum::default(); 8];
-    for chunk in data.chunks_exact(8) {
+    for chunk in data.as_chunks::<8>().0 {
         for (lane, &x) in lanes.iter_mut().zip(chunk) {
             lane.add(x);
         }
@@ -125,7 +125,7 @@ mod x86 {
         let mut a = _mm512_setzero_pd();
         let mut error = a;
         let mut count = 0;
-        for (i, chunk) in data.chunks_exact(8).enumerate() {
+        for (i, chunk) in data.as_chunks::<8>().0.iter().enumerate() {
             // SAFETY: each chunk contains eight doubles; no alignment required.
             let x = unsafe {
                 if let Some(mask) = bits {
@@ -161,7 +161,7 @@ mod x86 {
         let sign = _mm256_set1_pd(-0.);
         let flags = _mm256_set_epi64x(8, 4, 2, 1);
         let mut count = 0;
-        for (i, chunk) in data.chunks_exact(8).enumerate() {
+        for (i, chunk) in data.as_chunks::<8>().0.iter().enumerate() {
             let byte = bits.map(|mask| mask[i]);
             if let Some(b) = byte {
                 count += b.count_ones() as usize;
