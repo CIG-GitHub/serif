@@ -156,7 +156,8 @@ With a single native int64 grouping key, including nullable keys,
 `sum`, `mean`, and `count` operations. Each int64 or float64 source is
 scanned once. Groups follow first appearance, including a null key.
 Integer sums are exact and float sums use one compensated accumulator
-per group. Counts skip nulls. Groups without known values have zero
+per group. Built-in `len` counts every row and can run alone or alongside
+these reductions. Column `count` skips nulls. Groups without known values have zero
 sum and count and a missing mean. Unsupported requests and nonfinite
 float totals return to the existing aggregation paths.
 

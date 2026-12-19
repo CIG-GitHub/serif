@@ -92,3 +92,24 @@ def test_whole_table_avoids_gather(monkeypatch):
     assert list(out.s) == [3]
     assert list(out.m) == [1.5]
     assert list(out.n) == [2]
+
+
+@native
+def test_group_sizes_include_missing_rows(monkeypatch):
+    t = Table({'k': [None, 1, None, 2, 1], 'x': [None, 3, None, 1, None],
+               'y': [2, 3, 4, 5, 6]})
+
+    def unexpected(*args, **kwargs):
+        raise AssertionError('len fell back to group slicing')
+
+    monkeypatch.setattr(grouping, 'build_partition_index', unexpected)
+    for ops in ({'rows': len}, {'s': t.y.sum, 'rows': len},
+                {'rows': len, 'known': t.x.count, 'again': len, 's': t.x.sum}):
+        result = t.aggregate('k', ops)
+        assert result.column_names() == ['k', *ops]
+        assert list(result.k) == [None, 1, 2]
+        assert list(result.rows) == [2, 2, 1]
+        assert result.rows.schema() == Schema(int, False)
+    assert list(result.known) == [0, 1, 1]
+    assert list(result.again) == [2, 2, 1]
+    assert list(result.s) == [0, 3, 1]

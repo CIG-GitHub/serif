@@ -8,7 +8,7 @@ def _mask(storage):
     return None if storage._mask is None else storage._mask._buf
 
 
-def grouped_numeric(key, sources):
+def grouped_numeric(key, sources, *, need_sizes):
     if not _USE_RUST or not hasattr(_rs, 'IntGroups'):
         return DECLINED
     if not isinstance(key, ArrayStorage) or key._data.typecode != 'q':
@@ -19,10 +19,18 @@ def grouped_numeric(key, sources):
 
     groups = _rs.IntGroups(key._data, _mask(key))
     results = []
+    sizes = None
     for storage in sources:
         reduce = groups.integers if storage._data.typecode == 'q' else groups.floats
         result = reduce(storage._data, _mask(storage))
         if result is None:
             return DECLINED
         results.append(result)
-    return groups.first, results
+        # Every row contributes to the count of an unmasked column.
+        if need_sizes and storage._mask is None:
+            sizes = result[1]
+    if need_sizes and sizes is None:
+        if not hasattr(groups, 'sizes'):
+            return DECLINED
+        sizes = groups.sizes()
+    return groups.first, results, sizes

@@ -63,6 +63,14 @@ impl IntGroups {
         Ok(Self { ids, first })
     }
 
+    fn sizes(&self) -> Vec<usize> {
+        let mut sizes = vec![0; self.first.len()];
+        for &id in &self.ids {
+            sizes[id] += 1;
+        }
+        sizes
+    }
+
     #[pyo3(signature = (values, mask=None))]
     fn integers(
         &self,

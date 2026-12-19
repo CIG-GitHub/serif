@@ -35,7 +35,12 @@ def _bound_grouped_numeric(key, key_name, aggregations, nrows):
     slots = {}
     sources = []
     outputs = []
+    need_sizes = False
     for name, function in aggregations.items():
+        if function is len:
+            need_sizes = True
+            outputs.append((name, 'len', None))
+            continue
         bound = _grouping._bound_reduction(function)
         if bound is None:
             return DECLINED
@@ -52,18 +57,22 @@ def _bound_grouped_numeric(key, key_name, aggregations, nrows):
             sources.append(storage)
         outputs.append((name, method, slot))
 
-    result = _dispatch.grouped_numeric(key._storage, sources)
+    result = _dispatch.grouped_numeric(key._storage, sources, need_sizes=need_sizes)
     if result is DECLINED:
         return DECLINED
-    first, reductions = result
+    first, reductions, sizes = result
     columns = [key._clone(take_storage(key._storage, first), name=key_name)]
     for name, method, slot in outputs:
-        totals, counts = reductions[slot]
         if method == 'mean':
+            totals, counts = reductions[slot]
             values = [_group_mean(t, n) for t, n in zip(totals, counts, strict=True)]
             columns.append(Vector(values, name=name))
         else:
-            values = totals if method == 'sum' else counts
+            if method == 'len':
+                values = sizes
+            else:
+                totals, counts = reductions[slot]
+                values = totals if method == 'sum' else counts
             kind = type(values[0])
             schema = Schema(kind, False)
             try:

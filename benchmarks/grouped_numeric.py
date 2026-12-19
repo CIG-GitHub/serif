@@ -19,6 +19,7 @@ if __name__ == '__main__':
         print(groups, 'groups, milliseconds')
         for name, ops in [
             ('int sum', {'s': t.y.sum}),
+            ('int sum + len', {'s': t.y.sum, 'orders': len}),
             ('float sum', {'s': t.x.sum}),
             ('mean', {'m': t.x.mean}),
             ('sum + mean', {'s': t.x.sum, 'm': t.x.mean}),
