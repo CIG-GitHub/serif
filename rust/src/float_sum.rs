@@ -5,14 +5,14 @@ use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 
 #[derive(Clone, Copy, Default)]
-struct Sum {
+pub(crate) struct Sum {
     total: f64,
     error: f64,
 }
 
 impl Sum {
     #[inline]
-    fn add(&mut self, x: f64) {
+    pub(crate) fn add(&mut self, x: f64) {
         let a = self.total;
         let t = a + x;
         let (large, small) = if a.abs() >= x.abs() { (a, x) } else { (x, a) };
@@ -76,10 +76,14 @@ fn portable(data: &[f64], bits: Option<&[u8]>) -> Option<(f64, usize)> {
 
 impl Sum {
     fn finish(self, count: usize) -> Option<(f64, usize)> {
+        self.total().map(|total| (total, count))
+    }
+
+    pub(crate) fn total(self) -> Option<f64> {
         // Nonfinite inputs and overflow poison compensation. Decline so
         // the next backend determines the result and any warnings.
         let result = self.total + self.error;
-        result.is_finite().then_some((result, count))
+        result.is_finite().then_some(result)
     }
 }
 

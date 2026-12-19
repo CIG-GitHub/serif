@@ -9,7 +9,9 @@ def _keep_rust_out_of_other_backend_tests(request, monkeypatch):
     name = request.node.path.name
     if not name.startswith('test_accel_') or name.startswith('test_accel_rust'):
         return
+    from serif._table._rust import aggregation as rust_aggregation
     from serif._table._rust import joins as rust_joins
+    monkeypatch.setattr(rust_aggregation, '_USE_RUST', False)
     from serif._vector._rust import operators as rust_ops
     from serif._vector._rust import reductions as rust_reductions
     monkeypatch.setattr(rust_reductions, '_USE_RUST', False)

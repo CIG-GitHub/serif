@@ -128,6 +128,9 @@ def _make_group_slicer(source_column):
     storage = source_column._storage
 
     def slicer(row_indices, name):
+        if typed and isinstance(row_indices, range) and row_indices == range(len(storage)):
+            # A whole-table group already has the right immutable storage.
+            return source_column._clone(storage, name=name)
         if typed:
             return source_column._clone(
                 take_storage(storage, row_indices),

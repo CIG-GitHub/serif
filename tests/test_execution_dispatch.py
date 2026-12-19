@@ -1089,6 +1089,8 @@ def test_disabled_join_backends_decline(monkeypatch):
 
 
 def test_grouped_sum_decline_reaches_ordinary_aggregation(monkeypatch):
+    from serif._table._rust import aggregation as rust_aggregation
+    monkeypatch.setattr(rust_aggregation, '_USE_RUST', False)
     calls = []
     original = table_grouping.build_partition_index
 
@@ -1115,6 +1117,8 @@ def test_grouped_sum_decline_reaches_ordinary_aggregation(monkeypatch):
 
 
 def test_grouped_sum_none_is_not_decline(monkeypatch):
+    from serif._table._rust import aggregation as rust_aggregation
+    monkeypatch.setattr(rust_aggregation, '_USE_RUST', False)
     def unexpected_grouping(*args, **kwargs):
         raise AssertionError('backend None reached ordinary grouping')
 
@@ -1135,6 +1139,8 @@ def test_grouped_sum_none_is_not_decline(monkeypatch):
 
 
 def test_grouped_sum_backend_defects_propagate(monkeypatch):
+    from serif._table._rust import aggregation as rust_aggregation
+    monkeypatch.setattr(rust_aggregation, '_USE_RUST', False)
     def broken_arrow(*args):
         raise RuntimeError('grouped aggregation backend defect')
 

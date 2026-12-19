@@ -151,6 +151,15 @@ retains its declared column with an unresolved schema instead of dropping it.
 
 ## 15. Floating-point reductions
 
+With a single native int64 grouping key, including nullable keys,
+`Table.aggregate()` can share one Rust grouping across bound numeric
+`sum`, `mean`, and `count` operations. Each int64 or float64 source is
+scanned once. Groups follow first appearance, including a null key.
+Integer sums are exact and float sums use one compensated accumulator
+per group. Counts skip nulls. Groups without known values have zero
+sum and count and a missing mean. Unsupported requests and nonfinite
+float totals return to the existing aggregation paths.
+
 For native int64 vectors, Rust sums known values in one pass and returns
 an exact Python integer. AVX-512F and AVX2 kernels accumulate high and low
 32-bit words separately in bounded blocks and combine them in 128 bits.
