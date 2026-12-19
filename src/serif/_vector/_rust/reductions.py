@@ -1,8 +1,19 @@
-"""Optional compensated reductions for native float64 buffers."""
+"""Optional reductions for native int64 and float64 buffers."""
 
 from ..._execution import DECLINED
 from ..storage import ArrayStorage
 from . import _rs, _USE_RUST
+
+
+def sum_int(storage):
+    if not _USE_RUST or not isinstance(storage, ArrayStorage):
+        return DECLINED
+    if storage._data.typecode != 'q' or not hasattr(_rs, 'int_sum'):
+        return DECLINED
+    if not len(storage):
+        return 0
+    mask = storage._mask
+    return _rs.int_sum(storage._data, None if mask is None else mask._buf)
 
 
 def reduce_float(storage, *, mean):

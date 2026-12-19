@@ -357,6 +357,10 @@ def test_statistics_decline_reaches_mandatory_python_path(monkeypatch):
 
 
 def test_reduction_backend_defects_propagate(monkeypatch):
+    from serif._vector._rust import reductions as rust_reductions
+
+    monkeypatch.setattr(rust_reductions, '_USE_RUST', False)
+
     def broken_numpy(storage):
         raise RuntimeError('reduction backend defect')
 

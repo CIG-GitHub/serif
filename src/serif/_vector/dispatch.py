@@ -103,6 +103,10 @@ def reduction(function_name, storage, *args, **kwargs):
     if function_name in ('sum_', 'mean'):
         from ._rust import reductions as rust
 
+        if function_name == 'sum_':
+            result = rust.sum_int(storage)
+            if result is not DECLINED:
+                return result
         result = rust.reduce_float(storage, mean=function_name == 'mean')
         if result is not DECLINED:
             return result

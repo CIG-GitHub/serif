@@ -11,6 +11,7 @@ use pyo3::prelude::*;
 mod buffers;
 mod float_sum;
 mod int_math;
+mod int_sum;
 mod join;
 mod sort;
 
@@ -21,5 +22,6 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(join::join_probe_int32, m)?)?;
     m.add_function(wrap_pyfunction!(sort::argsort, m)?)?;
     m.add_function(wrap_pyfunction!(float_sum::float_sum, m)?)?;
+    m.add_function(wrap_pyfunction!(int_sum::int_sum, m)?)?;
     Ok(())
 }

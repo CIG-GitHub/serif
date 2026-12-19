@@ -151,6 +151,12 @@ retains its declared column with an unresolved schema instead of dropping it.
 
 ## 15. Floating-point reductions
 
+For native int64 vectors, Rust sums known values in one pass and returns
+an exact Python integer. AVX-512F and AVX2 kernels accumulate high and low
+32-bit words separately in bounded blocks and combine them in 128 bits.
+Portable Rust accumulates directly in 128 bits. Larger Python integers
+retain the existing arbitrary-precision fallback.
+
 Ordinary floating-point reductions such as `sum()` and `mean()` may use
 different numerical algorithms and evaluation orders across backends.
 Floating-point addition rounds intermediate results. When large terms
@@ -171,9 +177,11 @@ matching digits is guaranteed for ordinary reductions.
 
 For native float64 buffers, ordinary Vector sum and mean try Rust's
 Neumaier compensated sum first. It skips nulls in place and counts known
-values for the mean. Dense buffers use eight independent accumulators.
-This favors accuracy under cancellation even when NumPy is faster on
-dense data. If the kernel encounters nonfinite arithmetic or is unavailable,
+values for the mean. On x86-64, buffers with at least eight values use AVX-512F
+when available, then AVX2, with portable Rust as the fallback. Both SIMD
+paths use eight independent accumulators and read validity bits directly.
+Portable Rust uses eight accumulators for dense data and one for nullable
+data, so rounding may vary across CPUs. If the kernel encounters nonfinite arithmetic or is unavailable,
 the existing NumPy and Python paths remain available.
 
 For high-accuracy summation, `v.math.fsum()` follows Python's
