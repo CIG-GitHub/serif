@@ -251,9 +251,11 @@ class BoolStorage:
     __getitem__ surfaces real Python bools (python in → python out).
     """
 
-    __slots__ = ('_data', '_mask')
+    __slots__ = ('_data', '_mask', '_selected_count')
 
     def __init__(self, data: bytearray, mask: BitMask | None = None):
+        # Immutable storage is shared by deferred masks. Edits replace it.
+        self._selected_count = None
         self._data = data
         self._mask = mask
 

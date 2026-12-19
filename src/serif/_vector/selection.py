@@ -10,6 +10,7 @@ from ..errors import SerifKeyError
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
 from . import dispatch as _dispatch
+from .storage import BoolStorage
 from ._python import selection as _python_selection
 
 
@@ -44,10 +45,14 @@ def take_pad_values(storage, indices):
 
 def popcount(mask_storage):
     """Count selected mask lanes through NumPy, then canonical Python."""
+    if isinstance(mask_storage, BoolStorage) and mask_storage._selected_count is not None:
+        return mask_storage._selected_count
     result = _dispatch.popcount(mask_storage)
-    if result is not DECLINED:
-        return result
-    return _python_selection.popcount(mask_storage)
+    if result is DECLINED:
+        result = _python_selection.popcount(mask_storage)
+    if isinstance(mask_storage, BoolStorage):
+        mask_storage._selected_count = result
+    return result
 
 
 def _vector_class():

@@ -17,7 +17,9 @@ def filter_storage(storage, mask):
     kernel = getattr(_rs, 'filter_int64' if code == 'q' else 'filter_float64', None)
     if kernel is None:
         return DECLINED
-    count = len(mask) - mask._data.count(0)
+    count = mask._selected_count
+    if count is None:
+        count = len(mask) - mask._data.count(0)
     output = array(code, [0]) * count
     if count:
         kernel(storage._data, mask._data, output)
