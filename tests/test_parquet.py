@@ -9,6 +9,7 @@ Coverage targets:
 - Error cases: unsupported types raise SerifTypeError cleanly
 """
 import os
+import struct
 import tempfile
 from array import array
 from datetime import date, datetime
@@ -16,10 +17,13 @@ from decimal import Decimal
 
 import pytest
 
+from serif.io import _parquet_decode as pages
+from serif.io import _parquet_format as fmt
+from serif.io import _parquet_write as writer
 import serif.io.parquet as parquet_mod
 from serif import Table, Vector
 from serif.errors import SerifTypeError
-from serif.io.parquet import _decode_array_raw
+from serif.io._parquet_decode import _decode_array_raw
 from serif._vector.dtype import Schema
 from serif._vector.nullable import BitMask
 from serif._vector.storage import ArrayStorage
@@ -67,11 +71,11 @@ def col(t: Table, name: str) -> list:
 def writer_metadata(path):
     """Return the raw file and parsed footer written by serif."""
     data = memoryview(path.read_bytes())
-    assert bytes(data[:4]) == parquet_mod._MAGIC
-    assert bytes(data[-4:]) == parquet_mod._MAGIC
+    assert bytes(data[:4]) == fmt._MAGIC
+    assert bytes(data[-4:]) == fmt._MAGIC
     footer_size = int.from_bytes(data[-8:-4], 'little')
     footer_start = len(data) - 8 - footer_size
-    metadata, footer_end = parquet_mod._parse_file_metadata(
+    metadata, footer_end = fmt._parse_file_metadata(
         data, footer_start)
     assert footer_end == len(data) - 8
     return data, metadata
@@ -114,7 +118,7 @@ def test_array_storage_plain_uses_raw_fixed_width_buffer(
     expected = array(typecode, expected_values).tobytes()
     _forbid_storage_materialization(monkeypatch, ArrayStorage)
 
-    assert parquet_mod._encode_array_storage_plain(storage) == expected
+    assert writer._encode_array_storage_plain(storage) == expected
 
 
 def test_string_storage_plain_uses_offsets_and_raw_utf8(monkeypatch):
@@ -131,7 +135,7 @@ def test_string_storage_plain_uses_offsets_and_raw_utf8(monkeypatch):
     )
     _forbid_storage_materialization(monkeypatch, StringStorage)
 
-    assert parquet_mod._encode_string_storage_plain(storage) == expected
+    assert writer._encode_string_storage_plain(storage) == expected
 
 
 def test_bool_storage_plain_packs_valid_bytes_without_bool_objects(monkeypatch):
@@ -144,7 +148,7 @@ def test_bool_storage_plain_packs_valid_bytes_without_bool_objects(monkeypatch):
     )
     _forbid_storage_materialization(monkeypatch, BoolStorage)
 
-    assert parquet_mod._encode_bool_storage_plain(storage) == b'\xb5\x00'
+    assert writer._encode_bool_storage_plain(storage) == b'\xb5\x00'
 
 
 def test_decimal_storage_plain_copies_valid_fixed_width_lanes(monkeypatch):
@@ -157,21 +161,21 @@ def test_decimal_storage_plain_copies_valid_fixed_width_lanes(monkeypatch):
     )
     _forbid_storage_materialization(monkeypatch, DecimalStorage)
 
-    assert parquet_mod._encode_decimal_storage_plain(storage) == expected
+    assert writer._encode_decimal_storage_plain(storage) == expected
 
 
 def test_storage_plain_encoders_emit_no_values_for_all_null_storage():
-    assert parquet_mod._encode_array_storage_plain(
+    assert writer._encode_array_storage_plain(
         ArrayStorage.from_iterable(
             [None, None], typecode='q', nullable=True)
     ) == b''
-    assert parquet_mod._encode_string_storage_plain(
+    assert writer._encode_string_storage_plain(
         StringStorage.from_iterable([None, None])
     ) == b''
-    assert parquet_mod._encode_bool_storage_plain(
+    assert writer._encode_bool_storage_plain(
         BoolStorage.from_iterable([None, None], nullable=True)
     ) == b''
-    assert parquet_mod._encode_decimal_storage_plain(
+    assert writer._encode_decimal_storage_plain(
         DecimalStorage.from_iterable(
             [None, None], scale=2, precision=1, nullable=True)
     ) == b''
@@ -295,7 +299,7 @@ def test_storage_definition_levels_copy_packed_mask_and_clear_padding():
 
     storage = NonIterableArrayStorage(array('q', range(10)), mask)
 
-    assert parquet_mod._encode_storage_def_levels(storage) == (
+    assert writer._encode_storage_def_levels(storage) == (
         b'\x03\x00\x00\x00\x05\xb5\x01')
 
 
@@ -307,8 +311,22 @@ def test_storage_definition_levels_scan_inline_null_fallback():
         None,
     ))
 
-    assert parquet_mod._encode_storage_def_levels(storage) == (
+    assert writer._encode_storage_def_levels(storage) == (
         b'\x02\x00\x00\x00\x03\x05')
+
+
+def _plain_fixture(values, kind, scale):
+    """Build independent PLAIN test bytes without calling the writer."""
+    if kind is bool:
+        bits = sum(int(value) << i for i, value in enumerate(values))
+        return bits.to_bytes((len(values) + 7) // 8, 'little')
+    if kind is str:
+        encoded = (value.encode('utf-8') for value in values)
+        return b''.join(struct.pack('<I', len(raw)) + raw for raw in encoded)
+    if kind is Decimal:
+        return b''.join(int(v.scaleb(scale)).to_bytes(16, 'big', signed=True) for v in values)
+    code = {int: 'q', float: 'd'}[kind]
+    return struct.pack(f'<{len(values)}{code}', *values)
 
 
 def _read_optional_pages(page_values, kind, phys_type, *,
@@ -319,19 +337,18 @@ def _read_optional_pages(page_values, kind, phys_type, *,
         null_flags = [value is None for value in values]
         non_null = [value for value in values if value is not None]
         body = (
-            parquet_mod._encode_def_levels(null_flags)
-            + parquet_mod._encode_plain(
-                non_null, kind, 'x', decimal_scale)
+            writer._encode_mask_def_levels(BitMask.from_iterable(null_flags), len(null_flags))
+            + _plain_fixture(non_null, kind, decimal_scale)
         )
-        data_header = parquet_mod._enc_data_page_header(len(values))
-        chunk.extend(parquet_mod._enc_page_header(
+        data_header = fmt._enc_data_page_header(len(values))
+        chunk.extend(fmt._enc_page_header(
             len(body), len(body), data_header))
         chunk.extend(body)
 
-    return parquet_mod._read_column_chunk(
+    return pages._read_column_chunk(
         memoryview(chunk),
         {
-            'codec': parquet_mod._CODEC_UNCOMPRESSED,
+            'codec': fmt._CODEC_UNCOMPRESSED,
             'num_values': sum(map(len, page_values)),
             'data_page_offset': 0,
         },
@@ -350,31 +367,31 @@ def _read_optional_pages(page_values, kind, phys_type, *,
     [
         (
             int,
-            parquet_mod._T_INT64,
+            fmt._T_INT64,
             [[1, None], [None, -3], [4]],
             {},
         ),
         (
             float,
-            parquet_mod._T_DOUBLE,
+            fmt._T_DOUBLE,
             [[1.5, None], [None, -3.25], [4.5]],
             {},
         ),
         (
             bool,
-            parquet_mod._T_BOOLEAN,
+            fmt._T_BOOLEAN,
             [[True, None], [None, False], [True]],
             {},
         ),
         (
             str,
-            parquet_mod._T_BYTE_ARRAY,
+            fmt._T_BYTE_ARRAY,
             [['a', None], [None, 'β'], ['']],
-            {'conv_type': parquet_mod._CT_UTF8},
+            {'conv_type': fmt._CT_UTF8},
         ),
         (
             Decimal,
-            parquet_mod._T_FIXED_LEN_BYTE_ARRAY,
+            fmt._T_FIXED_LEN_BYTE_ARRAY,
             [
                 [Decimal('1.25'), None],
                 [None, Decimal('-2.50')],
@@ -388,7 +405,7 @@ def _read_optional_pages(page_values, kind, phys_type, *,
 def test_column_chunk_concatenates_page_storages_once(
         monkeypatch, kind, phys_type, page_values, options):
     calls = []
-    original = parquet_mod.concatenate_storages
+    original = pages.concatenate_storages
 
     def recording_concatenate(storages):
         storages = tuple(storages)
@@ -396,7 +413,7 @@ def test_column_chunk_concatenates_page_storages_once(
         return original(storages)
 
     monkeypatch.setattr(
-        parquet_mod, 'concatenate_storages', recording_concatenate)
+        pages, 'concatenate_storages', recording_concatenate)
 
     result = _read_optional_pages(
         page_values, kind, phys_type, **options)
@@ -412,8 +429,8 @@ def test_column_chunk_concatenates_page_storages_once(
 
 
 def test_decoded_part_combiner_preserves_empty_and_list_results():
-    assert parquet_mod._combine_decoded_parts([]) == []
-    assert parquet_mod._combine_decoded_parts([
+    assert pages._combine_decoded_parts([]) == []
+    assert pages._combine_decoded_parts([
         [1, 2],
         [None, 4],
     ]) == [1, 2, None, 4]
@@ -421,7 +438,7 @@ def test_decoded_part_combiner_preserves_empty_and_list_results():
 
 def test_decoded_part_combiner_rejects_mixed_representations():
     with pytest.raises(RuntimeError, match='mixed physical'):
-        parquet_mod._combine_decoded_parts([
+        pages._combine_decoded_parts([
             array('q', [1, 2]),
             [None, 4],
         ])
@@ -444,7 +461,7 @@ def test_column_combiner_rejects_impossible_mixed_storage_types():
 
 def test_decoded_part_combiner_extends_packed_arrays_in_place():
     first = array('q', [1, 2])
-    result = parquet_mod._combine_decoded_parts([
+    result = pages._combine_decoded_parts([
         first,
         array('q', [3]),
         array('q', [4, 5]),
@@ -458,35 +475,35 @@ def test_decoded_part_combiner_extends_packed_arrays_in_place():
     "kind,phys_type,is_optional,options,expected_type,typecode",
     [
         (
-            int, parquet_mod._T_INT64, False,
+            int, fmt._T_INT64, False,
             {}, array, 'q',
         ),
         (
-            int, parquet_mod._T_INT64, True,
+            int, fmt._T_INT64, True,
             {}, ArrayStorage, 'q',
         ),
         (
-            float, parquet_mod._T_DOUBLE, False,
+            float, fmt._T_DOUBLE, False,
             {}, array, 'd',
         ),
         (
-            float, parquet_mod._T_DOUBLE, True,
+            float, fmt._T_DOUBLE, True,
             {}, ArrayStorage, 'd',
         ),
         (
-            int, parquet_mod._T_INT32, False,
+            int, fmt._T_INT32, False,
             {}, list, None,
         ),
         (
-            str, parquet_mod._T_BYTE_ARRAY, True,
-            {'conv_type': parquet_mod._CT_UTF8}, StringStorage, None,
+            str, fmt._T_BYTE_ARRAY, True,
+            {'conv_type': fmt._CT_UTF8}, StringStorage, None,
         ),
         (
-            bool, parquet_mod._T_BOOLEAN, True,
+            bool, fmt._T_BOOLEAN, True,
             {}, BoolStorage, None,
         ),
         (
-            Decimal, parquet_mod._T_FIXED_LEN_BYTE_ARRAY, True,
+            Decimal, fmt._T_FIXED_LEN_BYTE_ARRAY, True,
             {'decimal_scale': 2, 'decimal_precision': 4},
             DecimalStorage, None,
         ),
@@ -504,10 +521,10 @@ def test_decoded_part_combiner_extends_packed_arrays_in_place():
 )
 def test_empty_chunk_uses_peer_physical_representation(
         kind, phys_type, is_optional, options, expected_type, typecode):
-    result = parquet_mod._read_column_chunk(
+    result = pages._read_column_chunk(
         memoryview(b''),
         {
-            'codec': parquet_mod._CODEC_UNCOMPRESSED,
+            'codec': fmt._CODEC_UNCOMPRESSED,
             'num_values': 0,
             'data_page_offset': 0,
         },
@@ -621,14 +638,14 @@ class TestNullTypeColumns:
         data = path.read_bytes()
         footer_len = int.from_bytes(data[-8:-4], 'little')
         footer = data[-8 - footer_len:-8]
-        meta, _ = parquet_mod._parse_file_metadata(footer, 0)
+        meta, _ = fmt._parse_file_metadata(footer, 0)
         leaf = meta['schema'][1]
 
         assert leaf['name'] == 'b'
-        assert leaf['type'] == parquet_mod._T_INT32
-        assert leaf['repetition_type'] == parquet_mod._REP_OPTIONAL
+        assert leaf['type'] == fmt._T_INT32
+        assert leaf['repetition_type'] == fmt._REP_OPTIONAL
         assert leaf['converted_type'] is None
-        assert leaf['logical_type']['fid'] == parquet_mod._LT_NULL
+        assert leaf['logical_type']['fid'] == fmt._LT_NULL
 
     def test_several_null_columns_beside_typed_ones(self):
         t = Table({
@@ -863,41 +880,41 @@ class TestWriterCharacterization:
         _, metadata = writer_metadata(path)
 
         expected = [
-            ('bool_required', parquet_mod._T_BOOLEAN, None,
-             parquet_mod._REP_REQUIRED, None, None, None),
-            ('bool_optional', parquet_mod._T_BOOLEAN, None,
-             parquet_mod._REP_OPTIONAL, None, None, None),
-            ('int_required', parquet_mod._T_INT64, None,
-             parquet_mod._REP_REQUIRED, None, None, None),
-            ('int_optional', parquet_mod._T_INT64, None,
-             parquet_mod._REP_OPTIONAL, None, None, None),
-            ('float_required', parquet_mod._T_DOUBLE, None,
-             parquet_mod._REP_REQUIRED, None, None, None),
-            ('float_optional', parquet_mod._T_DOUBLE, None,
-             parquet_mod._REP_OPTIONAL, None, None, None),
-            ('string_required', parquet_mod._T_BYTE_ARRAY,
-             parquet_mod._CT_UTF8, parquet_mod._REP_REQUIRED,
+            ('bool_required', fmt._T_BOOLEAN, None,
+             fmt._REP_REQUIRED, None, None, None),
+            ('bool_optional', fmt._T_BOOLEAN, None,
+             fmt._REP_OPTIONAL, None, None, None),
+            ('int_required', fmt._T_INT64, None,
+             fmt._REP_REQUIRED, None, None, None),
+            ('int_optional', fmt._T_INT64, None,
+             fmt._REP_OPTIONAL, None, None, None),
+            ('float_required', fmt._T_DOUBLE, None,
+             fmt._REP_REQUIRED, None, None, None),
+            ('float_optional', fmt._T_DOUBLE, None,
+             fmt._REP_OPTIONAL, None, None, None),
+            ('string_required', fmt._T_BYTE_ARRAY,
+             fmt._CT_UTF8, fmt._REP_REQUIRED,
              None, None, None),
-            ('string_optional', parquet_mod._T_BYTE_ARRAY,
-             parquet_mod._CT_UTF8, parquet_mod._REP_OPTIONAL,
+            ('string_optional', fmt._T_BYTE_ARRAY,
+             fmt._CT_UTF8, fmt._REP_OPTIONAL,
              None, None, None),
-            ('date_required', parquet_mod._T_INT32,
-             parquet_mod._CT_DATE, parquet_mod._REP_REQUIRED,
+            ('date_required', fmt._T_INT32,
+             fmt._CT_DATE, fmt._REP_REQUIRED,
              None, None, None),
-            ('date_optional', parquet_mod._T_INT32,
-             parquet_mod._CT_DATE, parquet_mod._REP_OPTIONAL,
+            ('date_optional', fmt._T_INT32,
+             fmt._CT_DATE, fmt._REP_OPTIONAL,
              None, None, None),
-            ('datetime_required', parquet_mod._T_INT64,
-             None, parquet_mod._REP_REQUIRED,
+            ('datetime_required', fmt._T_INT64,
+             None, fmt._REP_REQUIRED,
              None, None, None),
-            ('datetime_optional', parquet_mod._T_INT64,
-             None, parquet_mod._REP_OPTIONAL,
+            ('datetime_optional', fmt._T_INT64,
+             None, fmt._REP_OPTIONAL,
              None, None, None),
-            ('decimal_required', parquet_mod._T_FIXED_LEN_BYTE_ARRAY,
-             parquet_mod._CT_DECIMAL, parquet_mod._REP_REQUIRED,
+            ('decimal_required', fmt._T_FIXED_LEN_BYTE_ARRAY,
+             fmt._CT_DECIMAL, fmt._REP_REQUIRED,
              16, 2, 4),
-            ('decimal_optional', parquet_mod._T_FIXED_LEN_BYTE_ARRAY,
-             parquet_mod._CT_DECIMAL, parquet_mod._REP_OPTIONAL,
+            ('decimal_optional', fmt._T_FIXED_LEN_BYTE_ARRAY,
+             fmt._CT_DECIMAL, fmt._REP_OPTIONAL,
              16, 2, 3),
         ]
 
@@ -906,7 +923,7 @@ class TestWriterCharacterization:
         assert len(metadata['row_groups']) == 1
         root, *leaves = metadata['schema']
         assert root['name'] == 'schema'
-        assert root['repetition_type'] == parquet_mod._REP_REQUIRED
+        assert root['repetition_type'] == fmt._REP_REQUIRED
         assert root['num_children'] == len(expected)
 
         chunks = metadata['row_groups'][0]['columns']
@@ -931,10 +948,10 @@ class TestWriterCharacterization:
             assert column_metadata['path_in_schema'] == [name]
             assert column_metadata['type'] == phys
             assert column_metadata['num_values'] == 2
-            assert column_metadata['codec'] == parquet_mod._CODEC_UNCOMPRESSED
-            expected_encodings = [parquet_mod._ENC_PLAIN]
-            if rep == parquet_mod._REP_OPTIONAL:
-                expected_encodings.append(parquet_mod._ENC_RLE)
+            assert column_metadata['codec'] == fmt._CODEC_UNCOMPRESSED
+            expected_encodings = [fmt._ENC_PLAIN]
+            if rep == fmt._REP_OPTIONAL:
+                expected_encodings.append(fmt._ENC_RLE)
             assert column_metadata['encodings'] == expected_encodings
 
     def test_nullable_definition_level_bytes(self, tmp_path):
@@ -945,15 +962,15 @@ class TestWriterCharacterization:
         data, metadata = writer_metadata(path)
         column_metadata = (
             metadata['row_groups'][0]['columns'][0]['meta_data'])
-        page, body_start = parquet_mod._parse_page_header(
+        page, body_start = fmt._parse_page_header(
             data, column_metadata['data_page_offset'])
 
-        assert page['type'] == parquet_mod._PAGE_DATA
+        assert page['type'] == fmt._PAGE_DATA
         assert page['data_page_header'] == {
             'num_values': len(values),
-            'encoding': parquet_mod._ENC_PLAIN,
-            'definition_level_encoding': parquet_mod._ENC_RLE,
-            'repetition_level_encoding': parquet_mod._ENC_RLE,
+            'encoding': fmt._ENC_PLAIN,
+            'definition_level_encoding': fmt._ENC_RLE,
+            'repetition_level_encoding': fmt._ENC_RLE,
         }
         assert bytes(data[body_start:body_start + 7]) == (
             b'\x03\x00\x00\x00\x05\xb5\x01')
@@ -984,9 +1001,8 @@ class TestWriterCharacterization:
             for storage_type in (
                     ArrayStorage, StringStorage, BoolStorage, DecimalStorage):
                 _forbid_storage_materialization(patcher, storage_type)
-            patcher.setattr(parquet_mod, '_encode_plain', fail)
             patcher.setattr(
-                parquet_mod, '_encode_object_storage_plain', fail)
+                writer, '_encode_object_storage_plain', fail)
             table.to_parquet(str(path))
 
         result = Table.from_parquet(str(path))
@@ -1016,7 +1032,7 @@ class TestWriterCharacterization:
         ]
         path = tmp_path / 'object-backed.parquet'
         calls = []
-        original = parquet_mod._encode_object_storage_plain
+        original = writer._encode_object_storage_plain
 
         def fail_to_tuple(*args, **kwargs):
             raise AssertionError('writer called TupleStorage.to_tuple()')
@@ -1032,9 +1048,8 @@ class TestWriterCharacterization:
             patcher.setattr(TupleStorage, 'to_tuple', fail_to_tuple)
             patcher.setattr(DateStorage, '_box', staticmethod(fail_box))
             patcher.setattr(DatetimeStorage, '_box', staticmethod(fail_box))
-            patcher.setattr(parquet_mod, '_encode_plain', fail_to_tuple)
             patcher.setattr(
-                parquet_mod,
+                writer,
                 '_encode_object_storage_plain',
                 recording_encoder,
             )
@@ -1078,15 +1093,15 @@ class TestWriterCharacterization:
 
         with monkeypatch.context() as patcher:
             patcher.setattr(
-                parquet_mod, 'open', RecordingWriter, raising=False)
+                writer, 'open', RecordingWriter, raising=False)
             table.to_parquet(str(path))
 
         assert opened_paths != [str(path)]
         assert len(opened_paths) == 1
         assert os.path.dirname(opened_paths[0]) == str(tmp_path)
-        assert writes[0] == len(parquet_mod._MAGIC)
+        assert writes[0] == len(fmt._MAGIC)
         assert len(writes) == len(expected) + 4
-        assert writes[-2:] == [4, len(parquet_mod._MAGIC)]
+        assert writes[-2:] == [4, len(fmt._MAGIC)]
         assert set(tmp_path.iterdir()) == {path}
 
         result = Table.from_parquet(str(path))
@@ -1125,7 +1140,7 @@ class TestWriterCharacterization:
             raise AssertionError('temporary file created before preflight')
 
         monkeypatch.setattr(
-            parquet_mod._tempfile, 'mkstemp', forbidden_tempfile)
+            writer._tempfile, 'mkstemp', forbidden_tempfile)
 
         with pytest.raises(SerifTypeError, match='must be backed by'):
             Table([incompatible]).to_parquet(path)
@@ -1145,7 +1160,7 @@ class TestWriterCharacterization:
 
         with monkeypatch.context() as patcher:
             patcher.setattr(
-                parquet_mod._tempfile, 'mkstemp', forbidden_tempfile)
+                writer._tempfile, 'mkstemp', forbidden_tempfile)
             with pytest.raises(
                     SerifTypeError,
                     match=r'categorical.*Cast to plain strings'):
@@ -1309,7 +1324,7 @@ class TestWriterCharacterization:
             raise OSError('simulated open failure')
 
         monkeypatch.setattr(
-            parquet_mod, 'open', failing_open, raising=False)
+            writer, 'open', failing_open, raising=False)
 
         with pytest.raises(OSError, match='simulated open failure'):
             Table({'x': [1]}).to_parquet(str(path))
@@ -1340,7 +1355,7 @@ class TestWriterCharacterization:
                 raise OSError('simulated write failure')
 
         monkeypatch.setattr(
-            parquet_mod, 'open', FailingWriter, raising=False)
+            writer, 'open', FailingWriter, raising=False)
 
         with pytest.raises(OSError, match='simulated write failure'):
             Table({'x': [1]}).to_parquet(str(path))
@@ -1359,10 +1374,10 @@ class TestWriterCharacterization:
             assert source != str(path)
             assert destination == str(path)
             with open(source, 'rb') as temporary:
-                assert temporary.read(4) == parquet_mod._MAGIC
+                assert temporary.read(4) == fmt._MAGIC
             raise OSError('simulated replace failure')
 
-        monkeypatch.setattr(parquet_mod._os, 'replace', failing_replace)
+        monkeypatch.setattr(writer._os, 'replace', failing_replace)
 
         with pytest.raises(OSError, match='simulated replace failure'):
             Table({'x': [1]}).to_parquet(path)

@@ -12,18 +12,10 @@ from serif import Table, read_parquet
 from serif.errors import SerifIndexError, SerifKeyError, SerifValueError
 from serif.table import MaskedTable
 import serif.io.parquet as parquet
-from serif.io.parquet import (
-    _MAGIC,
-    _CODEC_UNCOMPRESSED,
-    _REP_REQUIRED,
-    _T_INT64,
-    _enc_column_chunk,
-    _enc_column_metadata,
-    _enc_data_page_header,
-    _enc_file_metadata,
-    _enc_page_header,
-    _enc_row_group,
-    _enc_schema_element,
+from serif.io._parquet_format import (
+    _MAGIC, _CODEC_UNCOMPRESSED, _REP_REQUIRED, _T_INT64, _enc_column_chunk,
+    _enc_column_metadata, _enc_data_page_header, _enc_file_metadata, _enc_page_header,
+    _enc_row_group, _enc_schema_element,
 )
 
 
@@ -111,6 +103,19 @@ def _write_two_row_groups(path):
     buf.extend(struct.pack('<I', len(footer)))
     buf.extend(_MAGIC)
     path.write_bytes(bytes(buf))
+
+
+@pytest.mark.parametrize('reader', [read_parquet, parquet._read_parquet_eager])
+def test_readers_reject_inconsistent_row_group_counts(tmp_path, reader):
+    schema = [
+        _enc_schema_element('schema', None, None, _REP_REQUIRED, num_children=1),
+        _enc_schema_element('x', _T_INT64, None, _REP_REQUIRED),
+    ]
+    footer = _enc_file_metadata(schema, [_enc_row_group([], 0, 1)], 2)
+    path = tmp_path / 'bad_counts.parquet'
+    path.write_bytes(_MAGIC + footer + struct.pack('<I', len(footer)) + _MAGIC)
+    with pytest.raises(SerifValueError, match='row-group counts total 1'):
+        reader(path)
 
 
 def test_read_is_footer_only_and_schema_view_is_free(tmp_path, monkeypatch):
