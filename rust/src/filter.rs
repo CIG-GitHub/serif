@@ -57,8 +57,8 @@ unsafe fn compact<T>(values: &[T], mask: &[u8], out: &mut [T]) -> (usize, usize)
     use std::arch::x86_64::*;
 
     let mut written = 0;
-    let mut blocks = mask.chunks_exact(8);
-    for (i, block) in blocks.by_ref().enumerate() {
+    let (blocks, _) = mask.as_chunks::<8>();
+    for (i, block) in blocks.iter().enumerate() {
         if out.len() - written < 8 {
             return (i * 8, written);
         }
@@ -73,7 +73,7 @@ unsafe fn compact<T>(values: &[T], mask: &[u8], out: &mut [T]) -> (usize, usize)
         _mm512_storeu_si512(out.as_mut_ptr().add(written).cast(), packed);
         written += keep.count_ones() as usize;
     }
-    (mask.len() - blocks.remainder().len(), written)
+    (blocks.len() * 8, written)
 }
 
 #[pyfunction]
