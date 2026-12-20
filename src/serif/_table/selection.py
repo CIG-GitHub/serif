@@ -9,7 +9,6 @@ from ..errors import SerifKeyError
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
 from ..vector import Vector
-from . import columns as _columns
 from .row import Row
 
 
@@ -51,15 +50,9 @@ def getitem(table, key):
     reject_boolean_position(key)
     key = table._check_duplicate(key)
 
-    # Handle string indexing for column names
-    if isinstance(key, str):
-        return table._storage[
-            _columns.resolve_column_key(table._storage, key, table._column_map)
-        ]
-
     # Handle tuple/list of strings for multi-column selection.
     if _is_column_name_sequence(key):
-        # Reuse the single-column lookup above for each name so selection
+        # Reuse Table's single-column lookup for each name so selection
         # semantics stay identical (exact / sanitized / disambiguated /
         # unnamed) and a missing name raises SerifKeyError instead of being
         # silently dropped. Table() copies its inputs, so no aliasing.

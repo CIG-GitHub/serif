@@ -1,3 +1,4 @@
+from ._validation import reject_boolean_position
 from ._validation import require_table_shape
 from .vector import Vector
 from ._table import aggregation as _aggregation
@@ -15,6 +16,7 @@ from ._table.row import Row
 from ._table.row import iter_rows as _iter_rows
 
 
+from .errors import SerifIndexError
 from .errors import SerifValueError
 from .errors import SerifTypeError
 
@@ -99,17 +101,12 @@ class Table(Vector):
         _columns.refresh_column_map(self)
 
     def __len__(self):
-        # Nested tables are forbidden (docs/invariants.md #2), so length is
-        # always the shared column length.
-        if len(self._storage) == 0:
-            return 0
+        # Every constructor records the row count, including zero-column tables.
         return self._length
 
     @property
     def shape(self):
-        # Always 2-D: (rows, columns). No Row construction needed.
-        n_cols = len(self._storage) if hasattr(self, '_storage') else 0
-        return (len(self) if n_cols else 0, n_cols)
+        return (self._length, len(self._schema_columns()))
 
     @property
     def table_name(self):
@@ -135,7 +132,22 @@ class Table(Vector):
     def cols(self, key=None):
         """Access columns positionally: cols() → tuple of all columns,
         cols(i) → single column, cols(slice) → tuple of columns."""
-        return _columns.columns(self, key)
+        if isinstance(key, int) and not isinstance(key, bool):
+            try:
+                return self._column_at(key)
+            except IndexError:
+                count = len(self._schema_columns())
+                if -count <= key < count:
+                    raise  # Preserve failures inside a deferred loader.
+                raise SerifIndexError(
+                    f"Column index {key} out of range (table has {count} columns)"
+                ) from None
+        reject_boolean_position(key)
+        if isinstance(key, slice):
+            return self._storage.to_tuple()[key]
+        if key is None:
+            return self._storage.to_tuple()
+        raise SerifTypeError("cols() accepts a single integer position or a slice")
 
     def column_names(self):
         """Return list of column names (original names, not sanitized).
@@ -151,11 +163,15 @@ class Table(Vector):
         >>> t.column_names()
         ['x', 'y']
         """
-        return _columns.column_names(self)
+        return [column._name for column in self._schema_columns()]
 
     def _schema_columns(self):
-        """Internal metadata-only column path used by ``t._``."""
-        return _columns.columns(self)
+        """Resolve names and shape without loading deferred values."""
+        return self._storage
+
+    def _column_at(self, index):
+        """Read a single resolved column."""
+        return self._storage[index]
 
     def to_dict(self):
         """Serialize table to a column-oriented dict of plain Python lists.
@@ -228,11 +244,10 @@ class Table(Vector):
 
     def __getattr__(self, attr):
         """Access columns by sanitized attribute name using pre-computed column map."""
-        return _columns.get_attribute(
-            self,
-            attr,
-            super().__getattribute__,
-        )
+        index = _columns.mapped_column_index(self._column_map, attr, self._schema_columns())
+        if index is None:
+            raise AttributeError(f"{type(self).__name__} object has no attribute '{attr}'")
+        return self._column_at(index)
 
     def __setattr__(self, attr, value):
         """Intercept column assignments (t.colname = vec) to update underlying columns."""
@@ -266,6 +281,9 @@ class Table(Vector):
         return _transpose.transpose(self)
 
     def __getitem__(self, key):
+        if isinstance(key, str):
+            index = _columns.resolve_column_key(self._schema_columns(), key, self._column_map)
+            return self._column_at(index)
         return _selection.getitem(self, key)
 
     def __setitem__(self, key, value):

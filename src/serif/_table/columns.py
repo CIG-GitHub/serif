@@ -5,9 +5,7 @@ from collections.abc import Iterable
 from weakref import ref
 
 from .._validation import claim_target
-from .._validation import reject_boolean_position
 from .._validation import require_table_shape
-from ..errors import SerifIndexError
 from ..errors import SerifKeyError
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
@@ -230,44 +228,6 @@ def attribute_names(table):
     """Return ordinary attributes plus the current sanitized column names."""
     usable = {name for name, pos in table._column_map.items() if isinstance(pos, int)}
     return usable | set(object.__dir__(table))
-
-
-def get_attribute(table, attr, fallback):
-    """Resolve Table column dot access, including indexed accessors."""
-    columns = table._storage
-
-    column_index = mapped_column_index(table._column_map, attr, columns)
-    if column_index is not None:
-        return columns[column_index]
-
-    try:
-        return fallback(attr)
-    except AttributeError:
-        raise AttributeError(
-            f"{table.__class__.__name__!s} object has no attribute '{attr}'"
-        )
-
-
-def columns(table, key=None):
-    """Return one or more structural columns by position."""
-    reject_boolean_position(key)
-    if isinstance(key, int):
-        try:
-            return table._storage[key]
-        except IndexError:
-            raise SerifIndexError(
-                f"Column index {key} out of range "
-                f"(table has {len(table._storage)} columns)"
-            ) from None
-    if isinstance(key, slice):
-        return table._storage.to_tuple()[key]
-    if key is None:
-        return table._storage.to_tuple()
-    raise SerifTypeError("cols() accepts a single integer position or a slice")
-
-
-def column_names(table):
-    return [column._name for column in iter_columns(table)]
 
 
 def to_dict(table):

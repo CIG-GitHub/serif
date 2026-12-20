@@ -9,7 +9,7 @@ from array import array
 import pytest
 
 from serif import Table, read_parquet
-from serif.errors import SerifIndexError, SerifValueError
+from serif.errors import SerifIndexError, SerifKeyError, SerifValueError
 from serif.table import MaskedTable
 import serif.io.parquet as parquet
 from serif.io.parquet import (
@@ -170,6 +170,43 @@ def test_lazy_parquet_cols_out_of_range_raises_exact_serif_index_error(tmp_path)
     assert type(exc.value) is SerifIndexError
     assert result._mat is None
     assert result._gathered == {}
+
+
+@pytest.mark.parametrize("masked", [False, True])
+def test_column_lookup_uses_metadata_until_a_valid_read(tmp_path, masked):
+    path = tmp_path / 'table.parquet'
+    _write_table(path)
+    table = read_parquet(path)
+    if masked:
+        table = table[[True, False, True, False]]
+
+    assert table.shape == (2 if masked else 4, 3)
+    assert table.column_names() == ['a', 'b', 's']
+    with pytest.raises(AttributeError):
+        _ = table.unknown
+    with pytest.raises(SerifKeyError):
+        _ = table['unknown']
+    with pytest.raises(SerifIndexError):
+        table.cols(-4)
+    assert table._mat is None and not table._gathered
+
+    assert table.cols(-2) is table.b is table['b'] is table.cols(1)
+    assert set(table._gathered) == {1}
+    assert table._mat is None
+
+
+def test_valid_position_preserves_loader_error(tmp_path, monkeypatch):
+    path = tmp_path / 'table.parquet'
+    _write_table(path)
+
+    def fail(self, idx, mask=None):
+        raise IndexError("decoder failed")
+
+    monkeypatch.setattr(parquet._ParquetSource, 'load_column', fail)
+    table = read_parquet(path)
+    with pytest.raises(IndexError, match="decoder failed"):
+        table.cols(1)
+    assert table._mat is None and not table._gathered
 
 
 def test_column_access_loads_once_and_does_not_latch(tmp_path, monkeypatch):

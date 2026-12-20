@@ -1,7 +1,5 @@
 """Deferred Table coordination."""
 
-from .._validation import reject_boolean_position
-from ..errors import SerifIndexError
 from .._vector.selection import popcount
 from .._vector.storage import TupleStorage
 from ..table import Table
@@ -42,12 +40,19 @@ class DeferredTable(Table):
         object.__setattr__(self, '_gathered', {})
         object.__setattr__(self, '_mat', None)
 
-    def _gather_column(self, idx):
-        col = self._gathered.get(idx)
+    def _column_at(self, idx):
+        cache = self._gathered
+        if cache is None:
+            return self._mat[idx]
+        if idx < 0:
+            idx += len(self._captured)
+        col = cache.get(idx)
         if col is None:
+            if not 0 <= idx < len(self._captured):
+                raise IndexError(idx)
             col = self._loader(idx)
             _columns.adopt_columns(self, (col,))
-            self._gathered[idx] = col
+            cache[idx] = col
         return col
 
     @property
@@ -55,7 +60,7 @@ class DeferredTable(Table):
         if self._mat is None:
             # Reuse columns already handed out. Only release the snapshot
             # after every load succeeds.
-            cols = tuple(self._gather_column(i) for i in range(len(self._captured)))
+            cols = tuple(self._column_at(i) for i in range(len(self._captured)))
             storage = TupleStorage.from_iterable(cols, nullable=False)
             object.__setattr__(self, '_storage', storage)
         return self._mat
@@ -80,65 +85,9 @@ class DeferredTable(Table):
 
         return columns, load
 
-    def __getattr__(self, attr):
-        # Resolve even indexed accessors from the captured schema.
-        if self._mat is None:
-            col_idx = _columns.mapped_column_index(
-                self._column_map, attr, self._captured
-            )
-            if col_idx is not None:
-                return self._gather_column(col_idx)
-        return Table.__getattr__(self, attr)
-
-    def __getitem__(self, key):
-        if self._mat is None:
-            if isinstance(key, str):
-                return self._gather_column(
-                    _columns.resolve_column_key(self._captured, key, self._column_map))
-            if isinstance(key, tuple) and key and all(isinstance(k, str) for k in key):
-                # Multi-column selection: gather only the named columns.
-                # Table() copies each (O(1) share), same as the eager path.
-                return Table([self[col_name] for col_name in key])
-        return Table.__getitem__(self, key)
-
-    def cols(self, key=None):
-        reject_boolean_position(key)
-        # Positional single-column access gathers just that column;
-        # cols() / cols(slice) return several, so they materialize.
-        if self._mat is None and isinstance(key, int):
-            idx = key if key >= 0 else key + len(self._captured)
-            if not (0 <= idx < len(self._captured)):
-                raise SerifIndexError(
-                    f"Column index {key} out of range (table has "
-                    f"{len(self._captured)} columns)")
-            return self._gather_column(idx)
-        return Table.cols(self, key)
-
-    # ------------------------------------------------------------------
-    # Cheap introspection: exact from the eager popcount, no gathering
-    # ------------------------------------------------------------------
-
-    def __len__(self):
-        if self._mat is None:
-            return self._length
-        return Table.__len__(self)
-
-    @property
-    def shape(self):
-        if self._mat is None:
-            n_cols = len(self._captured)
-            return (self._length if n_cols else 0, n_cols)
-        return Table.shape.fget(self)
-
-    def column_names(self):
-        if self._mat is None:
-            return [col._name for col in self._captured]
-        return Table.column_names(self)
-
     def _schema_columns(self):
-        if self._mat is None:
-            return self._captured
-        return Table._schema_columns(self)
+        columns = self._captured
+        return self._mat if columns is None else columns
 
 
 class MaskedTable(DeferredTable):

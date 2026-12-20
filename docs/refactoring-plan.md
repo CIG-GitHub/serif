@@ -9,6 +9,9 @@ affected paths. Run the full suite and report skipped optional backends.
    indexing, metadata access, materialization and snapshot release. Keep file
    checks and row-group pruning in Parquet. Verify cached identity, read-only
    ownership, chained masks, mutation, freeze and footer-only reads.
+   - **1B. Table access.** Share row count, shape, names and single-column lookup
+     across eager and deferred tables. Check lazy reads, positional errors,
+     cache identity and access timings before and after materialization.
 2. **Selection.** Move padded gather routing into vector selection. Isolate
    temporal conversion from join semantics. Check native indices, fallback,
    missing lanes, key types, column reuse and join timings.
