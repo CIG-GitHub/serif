@@ -104,6 +104,17 @@ def test_category_is_its_own_family():
     assert _family_summary(cols) == 'str, category'
 
 
+def test_category_order_is_exact_in_schema_but_grouped_in_footer():
+    table = Table([
+        _Category.from_values(['lo'], ['lo', 'hi'], name='a'),
+        _Category.from_values(['hi'], ['hi', 'mid', 'lo'], name='b'),
+    ])
+    assert footer(table) == '# 1×2 table <category>'
+    schema = repr(table._)
+    assert 'category(2)' in schema and 'lo < hi' in schema
+    assert 'category(3)' in schema and 'hi < mid < lo' in schema
+
+
 def test_decimal_uniform_scale_is_bare():
     cols = [
         _decimal_col('a', [Decimal('1.25')], 2, 3),

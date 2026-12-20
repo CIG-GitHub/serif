@@ -177,6 +177,41 @@ def test_table_iteration_snapshots_active_batch_buffers(num_t):
     assert num_t[1, 'a'] == 999
 
 
+def test_row_reads_only_requested_encoded_values(monkeypatch):
+    table = Table({'id': [1, 2, 3], 'label': ['a', None, 'c']})
+    storage = type(table.label._storage)
+    read = storage.__getitem__
+    calls = []
+
+    def record(self, index):
+        calls.append(index)
+        return read(self, index)
+
+    monkeypatch.setattr(storage, '__getitem__', record)
+    monkeypatch.setattr(storage, 'to_tuple', lambda self: pytest.fail('decoded whole column'))
+    row = table[2]
+    assert row.id == 3
+    assert calls == []
+    assert row.label == 'c'
+    assert calls == [2]
+
+
+def test_batch_row_keeps_nullable_and_encoded_values():
+    table = Table({'n': [1, None], 'flag': [True, None], 'label': ['a', 'b'],
+                   'day': [date(2024, 1, 1), None]})
+    with table.batch():
+        rows = iter(table)
+        first = next(rows)
+        table[0, 'day'] = date(2025, 1, 1)
+        table[1, 'n'] = 9
+        table[1, 'flag'] = False
+        table[1, 'label'] = 'changed'
+        last = next(rows)
+    assert tuple(first) == (1, True, 'a', date(2024, 1, 1))
+    assert tuple(last) == (None, None, 'b', None)
+    assert tuple(table[1]) == (9, False, 'changed', None)
+
+
 def test_row_getitem_int_str_attr(num_t):
     row = num_t[1]
     assert row[0] == 2

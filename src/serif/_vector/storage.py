@@ -50,6 +50,25 @@ def private_storage(storage):
     return private() if private is not None else storage
 
 
+def decimal_parameters(storage):
+    """Return precision and scale when fixed by the backing storage."""
+    if isinstance(storage, DecimalStorage):
+        return storage._precision, storage._scale
+    return None
+
+
+def row_backing(storage, *, snapshot):
+    """Share immutable data and detach writable batch buffers once per iterator."""
+    if snapshot:
+        storage = private_storage(storage)
+    if isinstance(storage, ArrayStorage) and storage._mask is None:
+        return storage._data
+    if isinstance(storage, TupleStorage):
+        return storage.to_tuple()
+    # Decode nullable and encoded cells only when a row actually reads them.
+    return storage
+
+
 class ArrayStorage:
     """
     Contiguous numeric storage using array.array.
