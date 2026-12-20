@@ -31,16 +31,11 @@ def take_storage(storage, indices):
 
 
 def take_pad_storage(storage, indices):
-    """Gather with null padding through NumPy, then canonical storage."""
+    """Gather with null padding through Rust, NumPy, then canonical storage."""
     result = _dispatch.take_pad_storage(storage, indices)
     if result is not DECLINED:
         return result
     return _python_selection.take_pad_storage(storage, indices)
-
-
-def take_pad_values(storage, indices):
-    """Return canonical Python values for a declined padded gather."""
-    return _python_selection.take_pad_values(storage, indices)
 
 
 def popcount(mask_storage):

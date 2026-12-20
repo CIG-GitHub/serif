@@ -1,8 +1,9 @@
-"""Native compaction of non-null numeric columns."""
+"""Native filtering and padded gathers."""
 from array import array
 
 from ..._execution import DECLINED
-from ..storage import ArrayStorage, BoolStorage
+from ..nullable import BitMask
+from ..storage import ArrayStorage, BoolStorage, _TemporalStorage
 from . import _rs, _USE_RUST
 
 
@@ -58,3 +59,31 @@ class FilteredIntStorage(ArrayStorage):
 
     def __reduce__(self):
         return ArrayStorage, (self._data, self._mask)
+
+
+_TAKE = {'q': 'take_int64', 'i': 'take_int32', 'd': 'take_float64', 'B': 'take_bool'}
+
+
+def take_pad_storage(storage, indices):
+    """Gather fixed-width values with negative indices padded as null."""
+    if not _USE_RUST or not isinstance(indices, memoryview) or not len(indices):
+        return DECLINED
+    if indices.format != 'q' or indices.ndim != 1 or not indices.c_contiguous:
+        return DECLINED
+    if isinstance(storage, _TemporalStorage):
+        data, wrap = storage._ticks, type(storage)
+    elif isinstance(storage, BoolStorage):
+        data, wrap = storage._data, BoolStorage.from_raw
+    elif isinstance(storage, ArrayStorage):
+        data, wrap = storage._data, ArrayStorage
+    else:
+        return DECLINED
+    code = 'B' if isinstance(storage, BoolStorage) else data.typecode
+    kernel = getattr(_rs, _TAKE.get(code, ''), None)
+    if kernel is None or not len(data):
+        return DECLINED
+    n = len(indices)
+    output = bytearray(n) if code == 'B' else array(code, [0]) * n
+    mask = storage._mask
+    bits = kernel((data, None if mask is None else mask._buf, indices), output)
+    return wrap(output, None if bits is None else BitMask(bytearray(bits), n))

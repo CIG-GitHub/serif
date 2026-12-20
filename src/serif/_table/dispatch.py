@@ -1,6 +1,7 @@
 """Optional accelerator routing for Table physical operations."""
 
-from .._execution import first_supported
+from .._execution import DECLINED, first_supported
+from .._vector.temporal import tick_pair
 
 
 def group_single_key(storage):
@@ -30,9 +31,9 @@ def join_single_key(
     keep_unmatched_right,
 ):
     """Try useful single-key join implementations in priority order."""
+    ticks = tick_pair(left_storage, right_storage)
     arguments = (
-        left_storage,
-        right_storage,
+        *(ticks or (left_storage, right_storage)),
         expect_left_unique,
         expect_right_unique,
         keep_unmatched_left,
@@ -64,13 +65,17 @@ def join_single_key(
 
         return joins.probe_strings(*arguments)
 
-    return first_supported(
+    result = first_supported(
         rust_hash,
         numpy_dense,
         arrow_hash,
         numpy_sorted,
         arrow_sorted,
     )
+    if ticks and result is not DECLINED and result[0] != 'ok':
+        # Duplicate diagnostics must report the original date or datetime.
+        return result[0], (left_storage._box(result[1][0]),), result[2]
+    return result
 
 
 def grouped_numeric(key, sources, *, need_sizes):
@@ -89,9 +94,3 @@ def coalesce_join_key(left, right, li, ri):
     from ._rust import joins
 
     return joins.coalesce(left, right, li, ri)
-
-
-def take_join_column(storage, indices):
-    from ._rust import joins
-
-    return joins.take_column(storage, indices)

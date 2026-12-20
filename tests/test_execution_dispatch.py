@@ -522,10 +522,6 @@ def test_padded_take_decline_falls_back_to_python(monkeypatch):
 
     assert type(result) is type(source)
     assert list(result) == [20, None, 10]
-    assert vector_selection.take_pad_values(
-        source,
-        [1, -1, 0],
-    ) == [20, None, 10]
 
 
 def test_selection_layers_do_not_own_public_classes():

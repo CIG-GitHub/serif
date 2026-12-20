@@ -14,6 +14,7 @@ Skipped entirely when the extension isn't built.
 
 import random
 from datetime import date
+from datetime import datetime
 from datetime import timedelta
 
 import pytest
@@ -270,18 +271,25 @@ def test_off_switch_declines(monkeypatch):
     assert rust_joins.probe_int64(ints, ints, False, True, False, False) is DECLINED
 
 
-@pytest.mark.parametrize('kind', [int, date])
+@pytest.mark.parametrize('kind', [int, date, datetime])
 def test_native_full_keys_preserve_nulls_and_duplicates(kind, monkeypatch):
     def key(i):
-        return date(2025, 1, i) if kind is date else i
+        return i if kind is int else kind(2025, 1, i)
 
     make = _join('full_join', [key(1), None, key(1), key(3)],
                  [None, key(1), key(2), key(1), None, key(4)], False, False, kind)
     expected = _all_pure(make, monkeypatch)
-    from serif._table import joins
+    coalesce = rust_joins.coalesce
+    results = []
 
-    monkeypatch.setattr(joins, 'take_pad_values', lambda *_: pytest.fail('boxed keys'))
+    def record(*args):
+        result = coalesce(*args)
+        results.append(result)
+        return result
+
+    monkeypatch.setattr(rust_joins, 'coalesce', record)
     _assert_tables_identical(expected, make())
+    assert len(results) == 1 and results[0] is not DECLINED
 
 
 @pytest.mark.parametrize('flavor', FLAVORS)
@@ -296,10 +304,32 @@ def test_native_join_payloads(flavor, monkeypatch):
                                      expect_right_unique=False)
 
     expected = _all_pure(make, monkeypatch)
-    from serif._table import joins
-
-    monkeypatch.setattr(joins, 'take_pad_storage', lambda *_: pytest.fail('fallback'))
+    monkeypatch.setattr(numpy_selection, 'take_pad_storage', lambda *_: pytest.fail('fallback'))
     _assert_tables_identical(expected, make())
+
+
+def test_vector_gather_falls_back_without_native_kernel(monkeypatch):
+    from array import array
+    from serif._vector import selection
+    from serif._vector._rust import selection as rust_selection
+
+    source = Vector([10, None, 30])._storage
+    indices = memoryview(array('q', [2, -1, 1, 0]))
+    monkeypatch.setattr(rust_selection, '_rs', object())
+    monkeypatch.setattr(numpy_selection, '_USE_NUMPY', False)
+    assert list(selection.take_pad_storage(source, indices)) == [30, None, None, 10]
+
+
+def test_vector_gather_declines_non_native_indices():
+    from array import array
+    from serif._vector import selection
+    from serif._vector._rust import selection as rust_selection
+
+    source = Vector([10, 20])._storage
+    for indices in (memoryview(array('i', [1, -1])),
+                    memoryview(array('q', [1, 0, -1]))[::2]):
+        assert rust_selection.take_pad_storage(source, indices) is DECLINED
+        assert list(selection.take_pad_storage(source, indices)) == [20, None]
 
 
 def test_native_take_rejects_invalid_buffers():
