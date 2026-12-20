@@ -130,6 +130,12 @@ def statistic(function_name, storage, *args, **kwargs):
 
 
 def filter_storage(storage, mask):
+    from ._rust import selection as rust
+
+    result = rust.filter_storage(storage, mask)
+    if result is not DECLINED:
+        return result
+
     from ._numpy import selection
 
     return selection.filter_storage(storage, mask)

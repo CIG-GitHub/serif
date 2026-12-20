@@ -268,3 +268,49 @@ def test_off_switch_declines(monkeypatch):
     ints = Table({'k': [1, 2]}).k._storage
     monkeypatch.setattr(rust_joins, '_USE_RUST', False)
     assert rust_joins.probe_int64(ints, ints, False, True, False, False) is DECLINED
+
+
+@pytest.mark.parametrize('kind', [int, date])
+def test_native_full_keys_preserve_nulls_and_duplicates(kind, monkeypatch):
+    def key(i):
+        return date(2025, 1, i) if kind is date else i
+
+    make = _join('full_join', [key(1), None, key(1), key(3)],
+                 [None, key(1), key(2), key(1), None, key(4)], False, False, kind)
+    expected = _all_pure(make, monkeypatch)
+    from serif._table import joins
+
+    monkeypatch.setattr(joins, 'take_pad_values', lambda *_: pytest.fail('boxed keys'))
+    _assert_tables_identical(expected, make())
+
+
+@pytest.mark.parametrize('flavor', FLAVORS)
+def test_native_join_payloads(flavor, monkeypatch):
+    left = Table({'k': [1, 1, 2, 3], 'a': [None, 3, 4, 5],
+                  'b': [True, False, None, True]})
+    right = Table({'k': [1, 1, 4, 1], 'x': [None, 2.5, -0.5, 1.0],
+                   'd': [date(2025, 1, 2), None, date(2024, 2, 1), None]})
+
+    def make():
+        return getattr(left, flavor)(right, 'k', 'k', expect_left_unique=False,
+                                     expect_right_unique=False)
+
+    expected = _all_pure(make, monkeypatch)
+    from serif._table import joins
+
+    monkeypatch.setattr(joins, 'take_pad_storage', lambda *_: pytest.fail('fallback'))
+    _assert_tables_identical(expected, make())
+
+
+def test_native_take_rejects_invalid_buffers():
+    from array import array
+    from serif import _rust
+
+    data = array('q', [1, 2])
+    out = array('q', [0, 0])
+    with pytest.raises(ValueError, match='overlapping'):
+        _rust.take_int64((data, None, out), data)
+    with pytest.raises(ValueError, match='bounds'):
+        _rust.take_int64((data, None, data), out)
+    with pytest.raises(ValueError, match='length'):
+        _rust.take_int64((data, b'xx', data), out)

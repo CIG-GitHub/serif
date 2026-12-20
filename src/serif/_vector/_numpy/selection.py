@@ -151,7 +151,7 @@ def popcount_storage(mask):
     """Return a canonical Python survivor count or ``DECLINED``."""
     if not _USE_NUMPY or not isinstance(mask, BoolStorage):
         return DECLINED
-    return int(_selection(mask, len(mask)).sum())
+    return int(_np.count_nonzero(_selection(mask, len(mask))))
 
 
 def filter_storage(storage, mask):
