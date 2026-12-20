@@ -50,6 +50,14 @@ def private_storage(storage):
     return private() if private is not None else storage
 
 
+def tick_pair(left, right):
+    """Tick views for two same-kind native columns, or None."""
+    if (isinstance(left, _TemporalStorage)
+            and type(left) is type(right)):
+        return left.tick_view(), right.tick_view()
+    return None
+
+
 def decimal_parameters(storage):
     """Return precision and scale when fixed by the backing storage."""
     if isinstance(storage, DecimalStorage):
@@ -1162,3 +1170,58 @@ def concatenate_storages(storages):
         ))
 
     raise TypeError("storages must share a supported physical type")
+
+
+class _CategoryStorage:
+    """
+    Thin read-only adapter that decodes int codes back to strings.
+    Satisfies the storage protocol expected by Vector base methods.
+    """
+    __slots__ = ('_codes', '_categories')
+
+    def __init__(self, codes: ArrayStorage, categories: tuple):
+        self._codes = codes
+        self._categories = categories
+
+    def __len__(self):
+        return len(self._codes)
+
+    def __getitem__(self, idx: int):
+        if self._codes.is_null(idx):
+            return None
+        return self._categories[self._codes[idx]]
+
+    def __iter__(self):
+        cats = self._categories
+        for i in range(len(self._codes)):
+            if self._codes.is_null(i):
+                yield None
+            else:
+                yield cats[self._codes[i]]
+
+    def is_null(self, idx: int) -> bool:
+        return self._codes.is_null(idx)
+
+    def to_tuple(self) -> tuple:
+        return tuple(self)
+
+    def slice(self, slc: slice):
+        return _CategoryStorage(self._codes.slice(slc), self._categories)
+
+    def take(self, indices):
+        return _CategoryStorage(self._codes.take(indices), self._categories)
+
+    def take_pad(self, indices):
+        return _CategoryStorage(
+            self._codes.take_pad(indices),
+            self._categories,
+        )
+
+
+def sort_key_storage(storage):
+    """Category codes and temporal ticks preserve the declared sort order."""
+    if isinstance(storage, _CategoryStorage):
+        return storage._codes
+    if isinstance(storage, _TemporalStorage):
+        return storage.tick_view()
+    return storage

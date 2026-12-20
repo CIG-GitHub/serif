@@ -1,21 +1,11 @@
 """Low-level contracts shared by optional physical backends.
 
-This module owns the unique decline identity, optional-library import
-boundaries, and the rule for advancing through optional backend attempts.
+Backends advance only on DECLINED. A result of None is a successful
+response, and backend exceptions propagate to the caller.
 """
 
 
-# Distinct from every legitimate Serif result, including None.
 DECLINED = object()
-
-
-def first_supported(*attempts):
-    """Return the first backend result that does not explicitly decline."""
-    for attempt in attempts:
-        result = attempt()
-        if result is not DECLINED:
-            return result
-    return DECLINED
 
 
 def _load_numpy():

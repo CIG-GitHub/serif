@@ -2,25 +2,24 @@
 
 import operator
 
-from .._execution import DECLINED, first_supported
+from .._execution import DECLINED
+
+
+def pack_dense(values, kind):
+    from ._rust import construction
+
+    return construction.pack_dense(values, kind)
 
 
 def compare(storage, rhs, op_func):
-    """Try fixed-width comparison, then string comparison."""
-    def numpy_compare():
-        from ._numpy import operators
+    from ._numpy import operators as numpy
 
-        return operators.compare_storage(storage, rhs, op_func)
+    result = numpy.compare_storage(storage, rhs, op_func)
+    if result is DECLINED:
+        from ._arrow import operators as arrow
 
-    def arrow_compare():
-        from ._arrow import operators
-
-        return operators.compare_strings(storage, rhs, op_func)
-
-    return first_supported(
-        numpy_compare,
-        arrow_compare,
-    )
+        return arrow.compare_strings(storage, rhs, op_func)
+    return result
 
 
 def logical(storage, rhs, op_name):
@@ -36,55 +35,24 @@ def invert(storage):
 
 
 def binary(storage, rhs, op_func, result_kind):
-    """Run arithmetic accelerators in their explicit priority order."""
-    def rust_integer_binary():
-        from ._rust import operators
+    """Keep imports lazy. Only true division tries Arrow before NumPy."""
+    from ._rust import operators as rust
 
-        return operators.binop_storage(
-            storage,
-            rhs,
-            op_func,
-            result_kind,
-        )
+    args = storage, rhs, op_func, result_kind
+    result = rust.binop_storage(*args)
+    if result is DECLINED and op_func is operator.truediv:
+        from ._arrow import operators as arrow
 
-    def arrow_float_division():
-        from ._arrow import operators
+        result = arrow.div_floats(*args)
+    if result is DECLINED:
+        from ._numpy import operators as numpy
 
-        return operators.div_floats(
-            storage,
-            rhs,
-            op_func,
-            result_kind,
-        )
+        result = numpy.binop_storage(*args)
+    if result is DECLINED:
+        from ._arrow import operators as arrow
 
-    def numpy_binary():
-        from ._numpy import operators
-
-        return operators.binop_storage(
-            storage,
-            rhs,
-            op_func,
-            result_kind,
-        )
-
-    def arrow_integer_binary():
-        from ._arrow import operators
-
-        return operators.binop_ints(
-            storage,
-            rhs,
-            op_func,
-            result_kind,
-        )
-
-    attempts = [rust_integer_binary]
-    if op_func is operator.truediv:
-        attempts.append(arrow_float_division)
-    attempts.extend((
-        numpy_binary,
-        arrow_integer_binary,
-    ))
-    return first_supported(*attempts)
+        result = arrow.binop_ints(*args)
+    return result
 
 
 def unary_math(storage, function_name):
@@ -161,12 +129,9 @@ def take_pad_storage(storage, indices):
 
 def sort_indices(storages, reverse_flags, na_last):
     """Return a stable multi-key row order, or DECLINED."""
-    def rust_sort():
-        from ._rust import sort
+    from ._rust import sort
 
-        return sort.sort_indices(storages, reverse_flags, na_last)
-
-    return first_supported(rust_sort)
+    return sort.sort_indices(storages, reverse_flags, na_last)
 
 
 def popcount(storage):
@@ -188,15 +153,11 @@ def fill_nulls(storage, fill):
 
 
 def is_in(storage, members, match_null):
-    """Try numeric membership in numpy, then string membership in Arrow."""
-    def numpy_is_in():
-        from ._numpy import transforms
+    from ._numpy import transforms as numpy
 
-        return transforms.is_in(storage, members, match_null)
+    result = numpy.is_in(storage, members, match_null)
+    if result is DECLINED:
+        from ._arrow import transforms as arrow
 
-    def arrow_is_in():
-        from ._arrow import transforms
-
-        return transforms.is_in_strings(storage, members, match_null)
-
-    return first_supported(numpy_is_in, arrow_is_in)
+        return arrow.is_in_strings(storage, members, match_null)
+    return result

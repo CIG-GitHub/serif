@@ -5,13 +5,12 @@ from .._validation import require_bool
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
 from .._vector import dispatch as _vector_dispatch
-from .._vector.categorical import _CategoryStorage
 from .._vector.selection import take_storage
 from .._vector.storage import ArrayStorage
 from .._vector.storage import BoolStorage
 from .._vector.storage import StringStorage
 from .._vector.storage import TupleStorage
-from .._vector.storage import _TemporalStorage
+from .._vector.storage import sort_key_storage
 from ..vector import Vector
 from .._vector.transforms import _null_sort_flag
 from . import columns as _columns
@@ -26,13 +25,7 @@ def _table_class():
 
 def _sort_value_getter(storage):
     """Return a direct scalar accessor without snapshotting the column."""
-    if isinstance(storage, _CategoryStorage):
-        return _sort_value_getter(storage._codes)
-
-    if isinstance(storage, _TemporalStorage):
-        # Date/datetime ticks order exactly as the dates do.
-        return _sort_value_getter(storage.tick_view())
-
+    storage = sort_key_storage(storage)
     if isinstance(storage, ArrayStorage):
         data = storage._data
         mask = storage._mask

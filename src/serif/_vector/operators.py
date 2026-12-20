@@ -12,37 +12,16 @@ from ._python import operators as _python_ops
 from .dtype import Schema
 from .dtype import infer_dtype
 from .dtype import promote_kinds
-from .storage import BoolStorage
+from .scalar_ops import (
+    _reverse_add, _reverse_sub, _reverse_truediv, _reverse_floordiv, _reverse_mod, _reverse_pow,
+)
+from .storage import BoolStorage, tick_pair
 
 
 def _vector_class():
     # Local import avoids a cycle while the concrete Vector delegates here.
     from ..vector import Vector
     return Vector
-
-
-def _reverse_add(y, x):
-    return x + y
-
-
-def _reverse_sub(y, x):
-    return x - y
-
-
-def _reverse_truediv(y, x):
-    return x / y
-
-
-def _reverse_floordiv(y, x):
-    return x // y
-
-
-def _reverse_mod(y, x):
-    return x % y
-
-
-def _reverse_pow(y, x):
-    return x ** y
 
 
 # Kleene three-valued logic (see docs/null-semantics.md). The known operand
@@ -197,7 +176,7 @@ def elementwise_compare(vector, other, op):
             or (other_schema.nullable if other_schema is not None else True)
         )
         # Native date/datetime columns of one kind compare as int ticks.
-        ticks = _temporal.tick_pair(vector._storage, other._storage)
+        ticks = tick_pair(vector._storage, other._storage)
         if ticks is not None:
             left, right = ticks
         else:

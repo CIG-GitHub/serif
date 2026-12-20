@@ -19,6 +19,7 @@ _FOUNDATION_MODULES = {
     'serif._execution',
     'serif._vector.dtype',
     'serif._vector.nullable',
+    'serif._vector.scalar_ops',
     'serif._vector.storage',
 }
 
@@ -26,9 +27,11 @@ _PHYSICAL_ROOTS = (
     'serif._vector._python',
     'serif._vector._numpy',
     'serif._vector._arrow',
+    'serif._vector._rust',
     'serif._table._python',
     'serif._table._numpy',
     'serif._table._arrow',
+    'serif._table._rust',
 )
 
 _HYBRID_PHYSICAL_IMPORTS = {
@@ -37,6 +40,7 @@ _HYBRID_PHYSICAL_IMPORTS = {
 }
 
 _SEMANTIC_OPERATION_MODULES = (
+    'serif._vector.construction',
     'serif._vector.math',
     'serif._vector.operators',
     'serif._vector.reductions',
@@ -86,7 +90,7 @@ def _physical_root(module):
 
 
 def _mechanism(module):
-    for mechanism in ('_python', '_numpy', '_arrow'):
+    for mechanism in ('_python', '_numpy', '_arrow', '_rust'):
         if f'.{mechanism}' in module:
             return mechanism
     return None
@@ -199,7 +203,7 @@ def test_semantic_modules_delegate_optional_accelerator_imports():
     for module in _SEMANTIC_OPERATION_MODULES:
         path = _SOURCE_ROOT.joinpath(*module.split('.')[1:]).with_suffix('.py')
         for target, line in _import_targets(path):
-            if _mechanism(target) in ('_numpy', '_arrow'):
+            if _mechanism(target) in ('_numpy', '_arrow', '_rust'):
                 violations.append(f'{module}:{line} imports {target}')
     assert violations == []
 
