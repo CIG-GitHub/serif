@@ -241,7 +241,8 @@ def test_conformance_without_numpy(monkeypatch):
 
 def _write_foreign(arrow_table, **write_kwargs):
     """Write with pyarrow such that the PURE reader can also read the file
-    (PLAIN encoding, no compression), so conformance can compare both paths."""
+    (V1 data pages, PLAIN encoding, no compression), so both paths can read it."""
+    write_kwargs.setdefault('data_page_version', '1.0')
     path = tempfile.mktemp(suffix='.parquet')
     pq.write_table(arrow_table, path, use_dictionary=False,
                    compression='NONE', **write_kwargs)
