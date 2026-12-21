@@ -4,9 +4,7 @@ from collections import Counter
 
 from .._execution import DECLINED
 from .._vector import Schema
-from .._vector import temporal as _temporal
 from .._vector.selection import take_pad_storage
-from .._vector.selection import take_pad_values
 from .._validation import require_bool
 from ..errors import SerifKeyError
 from ..errors import SerifTypeError
@@ -242,24 +240,14 @@ def _join(
 
     probed = DECLINED
     if len(pairs) == 1:
-        left_storage = left_keys[0]._storage
-        right_storage = right_keys[0]._storage
-        # Date/datetime keys of one kind probe as their int ticks.
-        ticks = _temporal.tick_pair(left_storage, right_storage)
         probed = _dispatch.join_single_key(
-            *(ticks if ticks is not None else (left_storage, right_storage)),
+            left_keys[0]._storage,
+            right_keys[0]._storage,
             expect_left_unique,
             expect_right_unique,
             keep_unmatched_left,
             keep_unmatched_right,
         )
-        if ticks is not None and probed is not DECLINED and probed[0] != "ok":
-            # Duplicate-key diagnostics name the key: box it back.
-            probed = (
-                probed[0],
-                (left_storage._box(probed[1][0]),),
-                probed[2],
-            )
     if probed is DECLINED:
         probed = _probe_python(
             table,
@@ -306,60 +294,33 @@ def _join(
     return Table(result_columns)
 
 
-def _gather_join_column(original_column, indices, nullable_pad):
+def _gather_join_column(column, indices, nullable_pad):
     """Gather one output column, padding unmatched lanes with null."""
-    schema = original_column.schema()
-    if schema is not None:
-        fast = _dispatch.take_join_column(original_column._storage, indices)
-        if fast is DECLINED:
-            fast = take_pad_storage(original_column._storage, indices)
-        if fast is not DECLINED:
-            return original_column._clone(
-                fast,
-                dtype=Schema(schema.kind, schema.nullable or nullable_pad),
-            )
-
-    values = take_pad_values(original_column._storage, indices)
-    return _wrap_join_column(values, original_column, nullable_pad)
+    storage = take_pad_storage(column._storage, indices)
+    schema = column.schema()
+    if schema is None:
+        return Vector(storage.to_tuple(), name=column._name)
+    return column._clone(storage, dtype=Schema(schema.kind, schema.nullable or nullable_pad))
 
 
 def _coalesce_join_key(left_key, right_key, left_take, right_take):
     """Gather a shared key from the left side, or the right where unmatched."""
     schema = left_key.schema()
     if schema is not None:
-        left, right = left_key._storage, right_key._storage
-        ticks = _temporal.tick_pair(left, right)
         fast = _dispatch.coalesce_join_key(
-            *(ticks if ticks is not None else (left, right)), left_take, right_take,
+            left_key._storage, right_key._storage, left_take, right_take,
         )
         if fast is not DECLINED:
-            if ticks is not None:
-                fast = type(left)(fast._data, fast._mask)
             return left_key._clone(fast, dtype=Schema(schema.kind, True))
 
-    left_values = take_pad_values(left_key._storage, left_take)
-    right_values = take_pad_values(right_key._storage, right_take)
-    values = [
-        right_value if left_index < 0 else left_value
-        for left_value, right_value, left_index
-        in zip(left_values, right_values, left_take)
-    ]
-    # An empty untyped key has no schema to contribute. Use the known
-    # side even when the join emits no rows.
-    source = left_key if left_key.schema() is not None else right_key
-    return _wrap_join_column(values, source, True)
-
-
-def _wrap_join_column(values, original_column, nullable_pad):
-    """Wrap gathered values while preserving known source-column schema."""
-    schema = original_column.schema()
+    # Each pair has at least one match. Read only the chosen side.
+    left, right = left_key._storage, right_key._storage
+    values = [left[i] if i >= 0 else right[j] for i, j in zip(left_take, right_take)]
+    source = left_key if schema is not None else right_key
+    schema = source.schema()
     if schema is None:
-        return Vector(values, name=original_column._name)
-    return Vector._from_iterable_known_dtype(
-        values,
-        Schema(schema.kind, schema.nullable or nullable_pad),
-        name=original_column._name,
-    )
+        return Vector(values, name=source._name)
+    return Vector._from_iterable_known_dtype(values, Schema(schema.kind, True), name=source._name)
 
 
 def inner_join(

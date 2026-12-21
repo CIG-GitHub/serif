@@ -148,6 +148,12 @@ def take_storage(storage, indices):
 
 
 def take_pad_storage(storage, indices):
+    from ._rust import selection as rust
+
+    result = rust.take_pad_storage(storage, indices)
+    if result is not DECLINED:
+        return result
+
     from ._numpy import selection
 
     return selection.take_pad_storage(storage, indices)
