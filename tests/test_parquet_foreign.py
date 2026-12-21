@@ -21,48 +21,32 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
+from serif.io import _parquet_decode as pages
 import serif.io.parquet as parquet_mod
 from serif import Table, read_parquet, write_parquet
 from serif.errors import SerifTypeError, SerifValueError
 from serif._vector.storage import ArrayStorage
 from serif._vector.storage import DateStorage
 from serif._vector.storage import DatetimeStorage
-from serif.io.parquet import (
-    _MAGIC,
-    _CODEC_GZIP,
-    _CODEC_SNAPPY,
-    _CODEC_UNCOMPRESSED,
-    _CT_DATE,
-    _CT_TIMESTAMP_MICROS,
-    _CT_TIMESTAMP_MILLIS,
-    _CT_UTF8,
-    _ENC_PLAIN,
-    _PAGE_DICTIONARY,
-    _REP_OPTIONAL,
-    _REP_REQUIRED,
-    _T_BOOLEAN,
-    _T_BYTE_ARRAY,
-    _T_DOUBLE,
-    _T_FLOAT,
-    _T_INT32,
-    _T_INT64,
-    _TC_BOOL_TRUE,
-    _TC_LIST,
-    _ThriftWriter,
-    _enc_column_chunk,
-    _enc_column_metadata,
-    _enc_data_page_header,
-    _enc_file_metadata,
-    _enc_i32,
-    _enc_list_hdr,
-    _enc_page_header,
-    _enc_row_group,
-    _enc_schema_element,
-    _encode_def_levels,
-    _varint_encode,
+from serif.io._parquet_format import (
+    _LT_NULL, _enc_null_schema_element, _MAGIC, _CODEC_GZIP, _CODEC_SNAPPY, _CODEC_UNCOMPRESSED,
+    _CT_DATE, _CT_TIMESTAMP_MICROS,
+    _CT_TIMESTAMP_MILLIS, _CT_UTF8, _ENC_PLAIN, _PAGE_DICTIONARY, _REP_OPTIONAL,
+    _REP_REQUIRED, _T_BOOLEAN, _T_BYTE_ARRAY, _T_DOUBLE, _T_FLOAT, _T_INT32, _T_INT64,
+    _enc_column_chunk, _enc_column_metadata, _enc_data_page_header, _enc_file_metadata,
+    _enc_page_header, _enc_row_group, _enc_schema_element,
 )
+from serif.io._thrift import (
+    _TC_BOOL_TRUE, _TC_LIST, _ThriftWriter, _enc_i32, _enc_list_hdr, _varint_encode,
+)
+from serif._vector.nullable import BitMask
+from serif.io._parquet_write import _encode_mask_def_levels
 
 _EPOCH = datetime(1970, 1, 1)
+
+
+def _encode_def_levels(flags):
+    return _encode_mask_def_levels(BitMask.from_iterable(flags), len(flags))
 
 
 @pytest.fixture(autouse=True)
@@ -380,7 +364,7 @@ def test_null_logical_type_reads_as_all_none_column(tmp_path):
     _single_column_file(
         p, phys=_T_INT32, optional=True, num_values=3,
         page_body=_encode_def_levels([True, True, True]),
-        schema_leaf=parquet_mod._enc_null_schema_element('x'))
+        schema_leaf=_enc_null_schema_element('x'))
     t = read_parquet(str(p))
     assert list(t['x']) == [None, None, None]
     assert t['x'].schema().kind is object
@@ -395,13 +379,13 @@ def test_null_logical_type_with_present_value_raises(tmp_path):
         p, phys=_T_INT32, optional=True, num_values=2,
         page_body=(_encode_def_levels([True, False])
                    + array('i', [5]).tobytes()),
-        schema_leaf=parquet_mod._enc_null_schema_element('x'))
+        schema_leaf=_enc_null_schema_element('x'))
     with pytest.raises(SerifValueError, match='Null-typed'):
         read_parquet(str(p))['x']
 
 
 def test_required_null_logical_type_with_rows_raises(tmp_path):
-    leaf = _leaf_with_logical_type('x', _T_INT32, parquet_mod._LT_NULL)
+    leaf = _leaf_with_logical_type('x', _T_INT32, _LT_NULL)
     p = tmp_path / "lt_null_required.parquet"
     _single_column_file(p, phys=_T_INT32, num_values=1,
                         page_body=array('i', [5]).tobytes(), schema_leaf=leaf)
@@ -507,13 +491,14 @@ def test_rle_value_encoding_raises(tmp_path):
         list(read_parquet(str(p))['x'])
 
 
-def test_truncated_footer_raises_serif_error(tmp_path):
+@pytest.mark.parametrize('reader', [read_parquet, parquet_mod._read_parquet_eager])
+def test_truncated_footer_raises_serif_error(tmp_path, reader):
     # A garbage footer must surface as SerifValueError, not IndexError.
     p = tmp_path / "trunc.parquet"
     footer = b'\x1c'  # struct-field header promising content that isn't there
     p.write_bytes(_MAGIC + footer + struct.pack('<I', len(footer)) + _MAGIC)
     with pytest.raises(SerifValueError, match='footer'):
-        read_parquet(str(p))
+        reader(str(p))
 
 
 def test_footer_list_count_past_end_raises_promptly(tmp_path):
@@ -725,7 +710,7 @@ def test_multi_row_group_strings_with_nulls(tmp_path, monkeypatch):
     assert t['x'].schema().nullable is True
 
     calls = []
-    original = parquet_mod.concatenate_storages
+    original = pages.concatenate_storages
 
     def recording_concatenate(storages):
         storages = tuple(storages)
@@ -733,7 +718,7 @@ def test_multi_row_group_strings_with_nulls(tmp_path, monkeypatch):
         return original(storages)
 
     monkeypatch.setattr(
-        parquet_mod, 'concatenate_storages', recording_concatenate)
+        pages, 'concatenate_storages', recording_concatenate)
     eager = parquet_mod._read_parquet_eager(str(p))
 
     assert list(eager['x']) == expected

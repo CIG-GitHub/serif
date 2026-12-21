@@ -3,6 +3,7 @@ from io import StringIO
 
 import pytest
 
+from serif.io import _parquet_format as fmt
 from serif import Schema, SerifValueError, Table, Vector
 from serif.io import parquet
 from serif.io.csv import read_csv
@@ -38,11 +39,11 @@ def test_zero_rows_and_zero_columns_are_representable():
 
 
 def test_parquet_zero_column_rows_cannot_disappear(tmp_path):
-    root = parquet._enc_schema_element(
-        "schema", None, None, parquet._REP_REQUIRED, num_children=0
+    root = fmt._enc_schema_element(
+        "schema", None, None, fmt._REP_REQUIRED, num_children=0
     )
-    group = parquet._enc_row_group([], 0, 2)
-    footer = parquet._enc_file_metadata([root], [group], 2)
+    group = fmt._enc_row_group([], 0, 2)
+    footer = fmt._enc_file_metadata([root], [group], 2)
     path = tmp_path / "no_columns.parquet"
     path.write_bytes(b"PAR1" + footer + len(footer).to_bytes(4, "little") + b"PAR1")
     for reader in (Table.from_parquet, parquet._read_parquet_eager):
