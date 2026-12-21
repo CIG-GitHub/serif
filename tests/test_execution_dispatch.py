@@ -1084,6 +1084,47 @@ def test_disabled_join_backends_decline(monkeypatch):
     ) is execution.DECLINED
 
 
+def test_grouped_sum_is_resolved_once_across_backend_declines(monkeypatch):
+    table = Table({'key': [2, 1, 2], 'value': [3, 4, 5]})
+    calls = []
+
+    class BoundSum:
+        __name__ = 'sum'
+
+        @property
+        def __self__(self):
+            calls.append('resolve')
+            return table.value
+
+    def decline_numeric(*args, **kwargs):
+        calls.append('numeric')
+        return execution.DECLINED
+
+    def decline_sums(*args):
+        calls.append('sums')
+        return execution.DECLINED
+
+    monkeypatch.setattr(table_dispatch, 'grouped_numeric', decline_numeric)
+    monkeypatch.setattr(table_dispatch, 'grouped_sums', decline_sums)
+    result = table.aggregate('key', {'total': BoundSum()})
+    assert calls == ['resolve', 'numeric', 'sums']
+    assert list(result.total) == [8, 4]
+
+
+@pytest.mark.parametrize('operation', ['aggregate', 'window'])
+def test_reduction_lengths_checked_in_callback_order(operation):
+    table = Table({'key': [2, 1, 2], 'value': [3, 4, 5]})
+    seen = []
+
+    def record(group):
+        seen.append(tuple(group.value))
+        return len(group)
+
+    with pytest.raises(SerifValueError, match="vector length 2 != table length 3"):
+        getattr(table, operation)('key', {'seen': record, 'bad': Vector([1, 2]).sum})
+    assert seen == [(3, 5), (4,)]
+
+
 def test_grouped_sum_decline_reaches_ordinary_aggregation(monkeypatch):
     from serif._table._rust import aggregation as rust_aggregation
     monkeypatch.setattr(rust_aggregation, '_USE_RUST', False)

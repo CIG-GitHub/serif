@@ -992,9 +992,19 @@ def _int_storage_from_known_iterable(values):
 
 
 def storage_from_dense_materialized(values, kind):
-    """Bulk-build inferred, non-null numeric storage in compiled code."""
+    """Validate inferred promotions before packing a dense numeric column."""
     if kind is bool:
         return BoolStorage(bytearray(values))
+    if kind is float:
+        # A float column inferred from mixed inputs may contain integers.
+        for value in values:
+            if type(value) is not float and isinstance(value, int):
+                exact_numeric_promotion(value, float)
+    return storage_from_dense_numeric(values, kind)
+
+
+def storage_from_dense_numeric(values, kind):
+    """Pack non-null integers or floats whose promotions are already validated."""
     if kind is int:
         try:
             return ArrayStorage(array('q', values))
@@ -1002,11 +1012,6 @@ def storage_from_dense_materialized(values, kind):
             # Python integers remain exact when they do not fit int64.
             return TupleStorage.from_iterable(values)
     if kind is float:
-        # array('d') silently rounds integers. Validate only after the
-        # complete input has resolved to float, never an intermediate kind.
-        for value in values:
-            if type(value) is not float and isinstance(value, int):
-                exact_numeric_promotion(value, float)
         return ArrayStorage(array('d', values))
     raise TypeError(f"unsupported dense storage kind: {kind!r}")
 

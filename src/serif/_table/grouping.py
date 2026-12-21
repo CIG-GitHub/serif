@@ -1,6 +1,7 @@
 """Shared Table partitioning and grouped aggregation evaluation."""
 
 import warnings
+from collections import namedtuple
 
 from .._execution import DECLINED
 from .._vector import Schema
@@ -30,7 +31,24 @@ def _block_name(prefix, name, index):
     return f"{prefix}{base}"
 
 
-def plan_keys(table, groupby, aggregations, *, allow_blocks):
+_Reduction = namedtuple(
+    '_Reduction', 'name function source method accessor', defaults=(None, None, None)
+)
+
+
+def _plan_reduction(name, function):
+    """Resolve a bound method once. Keep the original callable for general evaluation."""
+    owner = getattr(function, '__self__', None)
+    if isinstance(owner, Vector):
+        return _Reduction(name, function, owner, function.__name__)
+    source = getattr(owner, '_serif_bound_vector', None)
+    accessor = getattr(owner, '_serif_accessor_name', None)
+    if isinstance(source, Vector) and accessor is not None:
+        return _Reduction(name, function, source, function.__name__, accessor)
+    return _Reduction(name, function)
+
+
+def plan(table, groupby, aggregations, *, window=False):
     """Resolve and validate the output layout before callbacks or acceleration."""
     if isinstance(groupby, (str, Vector)):
         groupby = [groupby]
@@ -48,10 +66,12 @@ def plan_keys(table, groupby, aggregations, *, allow_blocks):
     for key in keys:
         if key._name is not None:
             reserve(key._name)
+    reductions = []
     for name, function in aggregations.items():
-        bound = _bound_reduction(function)
-        if allow_blocks and bound is not None and bound[0].ndims() == 2:
-            for index, column in enumerate(bound[0]._schema_columns()):
+        reduction = _plan_reduction(name, function)
+        reductions.append(reduction)
+        if not window and reduction.source is not None and reduction.source.ndims() == 2:
+            for index, column in enumerate(reduction.source._schema_columns()):
                 reserve(_block_name(name, column._name, index))
         else:
             reserve(name)
@@ -71,11 +91,20 @@ def plan_keys(table, groupby, aggregations, *, allow_blocks):
                     used.add(name)
                     break
         names.append(name)
-    return keys, names
+    nrows = len(table)
+    for index, key in enumerate(keys):
+        if len(key) != nrows:
+            label = "Partition key" if window else "groupby key"
+            raise SerifValueError(
+                f"{label} at index {index} has length {len(key)}, "
+                f"but table has {nrows} rows."
+            )
+    return keys, names, reductions
 
 
-def _bucket_storages(storages, nrows, *, track_row_keys=False):
-    """Bucket validated key storage through optional, then Python paths."""
+def build_partition_index(keys, nrows, *, track_row_keys=False):
+    """Bucket planned keys in first-appearance order."""
+    storages = [key._storage for key in keys]
     if len(storages) == 1 and not track_row_keys:
         storage = storages[0]
         # Date/datetime keys bucket as their int ticks.
@@ -95,30 +124,6 @@ def _bucket_storages(storages, nrows, *, track_row_keys=False):
         nrows,
         track_row_keys=track_row_keys,
     )
-
-
-def build_partition_index(
-    table,
-    groupby,
-    *,
-    track_row_keys=False,
-    key_label="groupby key",
-):
-    """Bucket resolved group keys in first-appearance order."""
-    nrows = len(table)
-    for index, column in enumerate(groupby):
-        if len(column) != nrows:
-            raise SerifValueError(
-                f"{key_label} at index {index} has length {len(column)}, "
-                f"but table has {nrows} rows."
-            )
-
-    partition_index, row_keys = _bucket_storages(
-        [column._storage for column in groupby],
-        nrows,
-        track_row_keys=track_row_keys,
-    )
-    return groupby, partition_index, row_keys
 
 
 def _make_group_slicer(source_column):
@@ -151,19 +156,6 @@ def _reject_nonscalar(aggregation_name, value, detail, function_name):
             "every cell must be a scalar. For a per-column block use "
             "t[cols].<method>."
         )
-
-
-def _bound_reduction(function):
-    """Return (source, method, accessor) for a Serif-bound operation."""
-    owner = getattr(function, '__self__', None)
-    if isinstance(owner, Vector):
-        return owner, function.__name__, None
-
-    source = getattr(owner, '_serif_bound_vector', None)
-    accessor_name = getattr(owner, '_serif_accessor_name', None)
-    if isinstance(source, Vector) and accessor_name is not None:
-        return source, function.__name__, accessor_name
-    return None
 
 
 def _known_reduction_schema(source, method_name, accessor_name):
@@ -295,206 +287,110 @@ def _pick_schema(source, method, accessor, values):
     return schema
 
 
-def apply_aggregations(
-    table,
-    aggregations,
-    group_items,
-    nrows,
-    *,
-    allow_blocks,
-    function_name,
-    infer_empty_schema=False,
-):
-    """Yield each output's name, scalar-result sequence, and known schema."""
-    Table = _table_class()
-    infer_result_schema = infer_empty_schema and not group_items
+def check_length(reduction, nrows):
+    """Validate when a reduction is reached, preserving earlier callback effects."""
+    length = len(reduction.source)
+    if length != nrows:
+        raise SerifValueError(
+            f"aggregations['{reduction.name}']: vector length "
+            f"{length} != table length {nrows}"
+        )
 
-    for aggregation_name, function in aggregations.items():
-        result_schema = getattr(function, '_serif_result_schema', None)
-        if result_schema is None and infer_result_schema and function is len:
-            result_schema = Schema(int, False)
+
+def _evaluate_bound(reduction, group_items, function_name, result_schema):
+    """Evaluate in group-major order, keeping results and warnings per output."""
+    name, _, source, method, accessor = reduction
+    if accessor is None and method in {
+        "unique", "sort_by", "dropna", "is_na", "copy", "to_object",
+        "cast", "fillna", "coalesce", "is_in", "is_type", "alias",
+    }:
+        raise SerifTypeError(
+            f"{function_name}() is flat-only. {method}() returns a vector, not a scalar."
+        )
+
+    block = source.ndims() == 2
+    if block and function_name == "window":
+        raise SerifTypeError(
+            f"aggregations['{name}']: block aggregations (t[cols].<method>) "
+            "are not supported in window() yet; use a single-column aggregation "
+            "or aggregate()."
+        )
+
+    columns = tuple(iter_columns(source)) if block else (source,)
+    identity = _verdict_identity(method, accessor)
+    detail = f"block method '{method}'" if block else f"'{method}'"
+    outputs = [[] for _ in columns]
+    empty_keys = [[] for _ in columns]
+    labels = [col._name if block else None for col in columns]
+    slicers = [_make_group_slicer(col) for col in columns]
+
+    for key, rows in group_items:
+        for i, slice_group in enumerate(slicers):
+            vector = slice_group(rows, labels[i])
+            if identity is None:
+                value = _invoke_bound_reduction(vector, method, accessor)
+            else:
+                value = known_verdict(vector, method)
+                if value is None:
+                    empty_keys[i].append(key)
+                    value = identity
+            _reject_nonscalar(name, value, detail, function_name)
+            outputs[i].append(value)
+
+    # Emit all block warnings before handing any column to the result builder.
+    for i, missing in enumerate(empty_keys):
+        if missing:
+            description = detail
+            if block:
+                label = labels[i] if labels[i] is not None else f"col{i}"
+                description += f", column '{label}'"
+            _warn_empty_verdict_groups(
+                missing, len(group_items), name, description, method, function_name,
+            )
+
+    for i, column in enumerate(columns):
+        values = outputs[i]
+        schema = result_schema or _pick_schema(column, method, accessor, values)
+        if schema is None and identity is not None and values:
+            schema = Schema(bool, False)
+        if schema is None and not group_items:
+            schema = _known_reduction_schema(column, method, accessor)
+        output_name = _block_name(name, labels[i], i) if block else name
+        yield output_name, values, schema
+
+
+def apply_aggregations(table, reductions, group_items, nrows, *, function_name):
+    """Evaluate requests in order, including constants and arbitrary callbacks."""
+    Table = _table_class()
+    for reduction in reductions:
+        name, function = reduction.name, reduction.function
+        schema = getattr(function, '_serif_result_schema', None)
+        if schema is None and not group_items and function is len:
+            schema = Schema(int, False)
         group_results = getattr(function, '_serif_group_results', None)
         if group_results is not None:
-            yield aggregation_name, group_results(group_items), result_schema
-            continue
-
-        bound_reduction = _bound_reduction(function)
-        if bound_reduction is not None:
-            source, method_name, accessor_name = bound_reduction
-            if len(source) != nrows:
-                raise SerifValueError(
-                    f"aggregations['{aggregation_name}']: vector length "
-                    f"{len(source)} != table length {nrows}"
-                )
-
-            # A known transform violates the scalar contract even when
-            # no groups exist to run the usual result check.
-            if accessor_name is None and method_name in {
-                "unique", "sort_by", "dropna", "is_na", "copy", "to_object",
-                "cast", "fillna", "coalesce", "is_in", "is_type", "alias",
-            }:
-                raise SerifTypeError(
-                    f"{function_name}() is flat-only. {method_name}() "
-                    "returns a vector, not a scalar."
-                )
-            if source.ndims() == 2:
-                if not allow_blocks:
-                    raise SerifTypeError(
-                        f"aggregations['{aggregation_name}']: block "
-                        "aggregations (t[cols].<method>) are not supported "
-                        "in window() yet; use a single-column aggregation "
-                        "or aggregate()."
-                    )
-
-                source_columns = tuple(iter_columns(source))
-                source_names = [column._name for column in source_columns]
-                width = len(source_columns)
-                slicers = [
-                    _make_group_slicer(column) for column in source_columns
-                ]
-                fanned = [[] for _ in range(width)]
-                identity = _verdict_identity(method_name, accessor_name)
-                empty_by_column = [[] for _ in range(width)]
-                total_groups = 0
-
-                for key, row_indices in group_items:
-                    total_groups += 1
-                    for index in range(width):
-                        column_slice = slicers[index](
-                            row_indices,
-                            source_names[index],
-                        )
-                        if identity is not None:
-                            value = known_verdict(column_slice, method_name)
-                            if value is None:
-                                empty_by_column[index].append(key)
-                                value = identity
-                        else:
-                            value = _invoke_bound_reduction(
-                                column_slice,
-                                method_name,
-                                accessor_name,
-                            )
-                        _reject_nonscalar(
-                            aggregation_name,
-                            value,
-                            f"block method '{method_name}'",
-                            function_name,
-                        )
-                        fanned[index].append(value)
-
-                for index in range(width):
-                    if empty_by_column[index]:
-                        column_description = (
-                            source_names[index]
-                            if source_names[index] is not None
-                            else f"col{index}"
-                        )
-                        _warn_empty_verdict_groups(
-                            empty_by_column[index],
-                            total_groups,
-                            aggregation_name,
-                            f"block method '{method_name}', column "
-                            f"'{column_description}'",
-                            method_name,
-                            function_name,
-                        )
-
-                for index in range(width):
-                    output_schema = result_schema or _pick_schema(
-                        source_columns[index], method_name, accessor_name, fanned[index]
-                    )
-                    if (
-                        output_schema is None
-                        and identity is not None
-                        and fanned[index]
-                    ):
-                        output_schema = Schema(bool, False)
-                    if output_schema is None and infer_result_schema:
-                        output_schema = _known_reduction_schema(
-                            source_columns[index],
-                            method_name,
-                            accessor_name,
-                        )
-                    yield (
-                        _block_name(aggregation_name, source_names[index], index),
-                        fanned[index],
-                        output_schema,
-                    )
-            else:
-                slicer = _make_group_slicer(source)
-                identity = _verdict_identity(method_name, accessor_name)
-                empty_keys = []
-                total_groups = 0
-                output = []
-                for key, row_indices in group_items:
-                    total_groups += 1
-                    group_vector = slicer(row_indices, None)
-                    if identity is not None:
-                        value = known_verdict(group_vector, method_name)
-                        if value is None:
-                            empty_keys.append(key)
-                            value = identity
-                    else:
-                        value = _invoke_bound_reduction(
-                            group_vector,
-                            method_name,
-                            accessor_name,
-                        )
-                    _reject_nonscalar(
-                        aggregation_name,
-                        value,
-                        f"'{method_name}'",
-                        function_name,
-                    )
-                    output.append(value)
-                if empty_keys:
-                    _warn_empty_verdict_groups(
-                        empty_keys,
-                        total_groups,
-                        aggregation_name,
-                        f"'{method_name}'",
-                        method_name,
-                        function_name,
-                    )
-                output_schema = result_schema or _pick_schema(
-                    source, method_name, accessor_name, output
-                )
-                if output_schema is None and identity is not None and output:
-                    output_schema = Schema(bool, False)
-                if output_schema is None and infer_result_schema:
-                    output_schema = _known_reduction_schema(
-                        source,
-                        method_name,
-                        accessor_name,
-                    )
-                yield aggregation_name, output, output_schema
+            yield name, group_results(group_items), schema
+        elif reduction.source is not None:
+            check_length(reduction, nrows)
+            yield from _evaluate_bound(reduction, group_items, function_name, schema)
         elif callable(function):
-            slicers = [
-                (column, _make_group_slicer(column))
-                for column in iter_columns(table)
-            ]
+            slicers = [(column, _make_group_slicer(column)) for column in iter_columns(table)]
             output = []
-            for key, row_indices in group_items:
-                group_columns = [
-                    slicer(row_indices, column._name)
-                    for column, slicer in slicers
-                ]
-                value = function(Table(group_columns))
-                _reject_nonscalar(
-                    aggregation_name,
-                    value,
-                    "callable",
-                    function_name,
-                )
+            for _, rows in group_items:
+                columns = [slice_group(rows, col._name) for col, slice_group in slicers]
+                value = function(Table(columns))
+                _reject_nonscalar(name, value, "callable", function_name)
                 output.append(value)
-            yield aggregation_name, output, result_schema
+            yield name, output, schema
         else:
-            hint = (
-                f" (got {type(function).__name__} {function!r}; did you call "
+            raise SerifTypeError(
+                f"aggregations['{name}'] must be a bound Vector method or callable "
+                f"(got {type(function).__name__} {function!r}; did you call "
                 "it by mistake? Use t.col.sum not t.col.sum())"
             )
-            raise SerifTypeError(
-                f"aggregations['{aggregation_name}'] must be a bound Vector "
-                f"method or callable{hint}"
-            )
+
+
+def result_column(name, values, schema):
+    if schema is None:
+        return Vector(values, name=name)
+    return Vector._from_iterable_known_dtype(values, schema, name=name)
