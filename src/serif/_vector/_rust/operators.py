@@ -14,10 +14,7 @@ from ..._execution import DECLINED
 from . import _rs
 from . import _USE_RUST
 from ..nullable import BitMask
-from ..operators import _reverse_add
-from ..operators import _reverse_floordiv
-from ..operators import _reverse_mod
-from ..operators import _reverse_sub
+from ..scalar_ops import _reverse_add, _reverse_floordiv, _reverse_mod, _reverse_sub
 from ..storage import ArrayStorage
 
 

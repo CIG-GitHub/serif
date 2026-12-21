@@ -4,6 +4,7 @@ from array import array
 import pytest
 
 from serif import Vector
+from serif._execution import DECLINED
 from serif._vector import construction
 from serif._vector._rust import construction as rust
 
@@ -36,6 +37,7 @@ def test_late_mismatch_restarts_inference(last):
 
 def test_missing_kernel(monkeypatch):
     monkeypatch.setattr(rust, '_rs', None)
+    assert rust.pack_dense([1] * 128, int) is DECLINED
     assert list(Vector(list(range(256)))) == list(range(256))
 
 

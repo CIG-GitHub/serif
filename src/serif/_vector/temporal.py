@@ -44,14 +44,6 @@ def _scalar_tick(storage, value):
     return _naive_micros(value)
 
 
-def tick_pair(left, right):
-    """Tick views for two same-kind native columns, or None."""
-    if (isinstance(left, _TemporalStorage)
-            and type(left) is type(right)):
-        return left.tick_view(), right.tick_view()
-    return None
-
-
 def tick_scalar(storage, value):
     """(tick view, int tick) for a native column and a matching scalar."""
     if not isinstance(storage, _TemporalStorage):

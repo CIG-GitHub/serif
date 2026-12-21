@@ -18,6 +18,7 @@ from itertools import chain
 
 from ..vector import Vector
 from .storage import ArrayStorage
+from .storage import _CategoryStorage
 from .storage import concatenate_storages
 from .dtype import Schema
 from .selection import take_storage
@@ -497,49 +498,3 @@ class _Category(Vector):
 
     def schema(self):
         return self._dtype
-
-
-class _CategoryStorage:
-    """
-    Thin read-only adapter that decodes int codes back to strings.
-    Satisfies the storage protocol expected by Vector base methods.
-    """
-    __slots__ = ('_codes', '_categories')
-
-    def __init__(self, codes: ArrayStorage, categories: tuple):
-        self._codes = codes
-        self._categories = categories
-
-    def __len__(self):
-        return len(self._codes)
-
-    def __getitem__(self, idx: int):
-        if self._codes.is_null(idx):
-            return None
-        return self._categories[self._codes[idx]]
-
-    def __iter__(self):
-        cats = self._categories
-        for i in range(len(self._codes)):
-            if self._codes.is_null(i):
-                yield None
-            else:
-                yield cats[self._codes[i]]
-
-    def is_null(self, idx: int) -> bool:
-        return self._codes.is_null(idx)
-
-    def to_tuple(self) -> tuple:
-        return tuple(self)
-
-    def slice(self, slc: slice):
-        return _CategoryStorage(self._codes.slice(slc), self._categories)
-
-    def take(self, indices):
-        return _CategoryStorage(self._codes.take(indices), self._categories)
-
-    def take_pad(self, indices):
-        return _CategoryStorage(
-            self._codes.take_pad(indices),
-            self._categories,
-        )

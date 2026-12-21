@@ -10,8 +10,7 @@ from array import array
 
 from ..._vector.nullable import BitMask
 from ..._execution import DECLINED
-from ..._vector.storage import ArrayStorage
-from ..._vector.temporal import tick_pair
+from ..._vector.storage import ArrayStorage, tick_pair
 from . import _rs
 from . import _USE_RUST
 

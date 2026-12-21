@@ -1,25 +1,18 @@
 """Optional accelerator routing for Table physical operations."""
 
-from .._execution import DECLINED, first_supported
-from .._vector.temporal import tick_pair
+from .._execution import DECLINED
+from .._vector.storage import tick_pair
 
 
 def group_single_key(storage):
-    """Try useful optional single-key bucket implementations in order."""
-    def numpy_grouping():
-        from ._numpy import grouping
+    from ._numpy import grouping as numpy
 
-        return grouping.group_indices(storage)
+    result = numpy.group_indices(storage)
+    if result is DECLINED:
+        from ._arrow import grouping as arrow
 
-    def arrow_grouping():
-        from ._arrow import grouping
-
-        return grouping.group_strings(storage)
-
-    return first_supported(
-        numpy_grouping,
-        arrow_grouping,
-    )
+        return arrow.group_strings(storage)
+    return result
 
 
 def join_single_key(
@@ -40,38 +33,21 @@ def join_single_key(
         keep_unmatched_right,
     )
 
-    def rust_hash():
-        from ._rust import joins
+    from ._rust import joins as rust
 
-        return joins.probe_int64(*arguments)
+    result = rust.probe_int64(*arguments)
+    if result is DECLINED:
+        from ._numpy import joins as numpy
 
-    def numpy_dense():
-        from ._numpy import joins
+        result = numpy.probe_int64_dense(*arguments)
+    if result is DECLINED:
+        from ._arrow import joins as arrow
 
-        return joins.probe_int64_dense(*arguments)
-
-    def arrow_hash():
-        from ._arrow import joins
-
-        return joins.probe_strings_hash(*arguments)
-
-    def numpy_sorted():
-        from ._numpy import joins
-
-        return joins.probe_int64(*arguments)
-
-    def arrow_sorted():
-        from ._arrow import joins
-
-        return joins.probe_strings(*arguments)
-
-    result = first_supported(
-        rust_hash,
-        numpy_dense,
-        arrow_hash,
-        numpy_sorted,
-        arrow_sorted,
-    )
+        result = arrow.probe_strings_hash(*arguments)
+    if result is DECLINED:
+        result = numpy.probe_int64(*arguments)
+    if result is DECLINED:
+        result = arrow.probe_strings(*arguments)
     if ticks and result is not DECLINED and result[0] != 'ok':
         # Duplicate diagnostics must report the original date or datetime.
         return result[0], (left_storage._box(result[1][0]),), result[2]

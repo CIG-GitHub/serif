@@ -2,6 +2,8 @@
 
 from datetime import date
 
+from .._execution import DECLINED
+from . import dispatch as _dispatch
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
 from .dtype import Schema
@@ -116,9 +118,8 @@ def new(cls, initial=(), dtype=None, name=None, **kwargs):
     if dtype_hint is None and type(initial) is list and len(initial) >= 128:
         kind = type(initial[0])
         if kind is int or kind is float:
-            from ._rust.construction import pack_dense
-            storage = pack_dense(initial, kind)
-            if storage is not None:
+            storage = _dispatch.pack_dense(initial, kind)
+            if storage is not DECLINED:
                 return from_storage(cls, storage, Schema(kind, False), name)
 
     data, is_table, dtype = _collect_and_infer(initial, dtype_hint)
