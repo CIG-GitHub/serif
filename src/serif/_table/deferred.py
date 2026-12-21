@@ -1,4 +1,4 @@
-"""Deferred boolean-mask Table coordination."""
+"""Deferred Table coordination."""
 
 from .._validation import reject_boolean_position
 from ..errors import SerifIndexError
@@ -8,168 +8,77 @@ from ..table import Table
 from . import columns as _columns
 
 
-class MaskedTable(Table):
-    """
-    Deferred boolean-mask selection — what `t[mask]` returns outside a
-    batch() scope. Gathers a column only when someone asks for it.
+class DeferredTable(Table):
+    """Load columns once, then behave like an eager Table on full access.
 
-    Why a snapshot is sound: the storage protocol is rebuild-only and the
-    mutation doctrine makes owner-addressed writes swap-on-write — no code
-    anywhere mutates a read-only column's storage in place. Capturing each
-    column at the storage level at defer time is therefore a permanently
-    immutable snapshot: `q = t[t.a > 10]` means "t as it was", forever, with
-    no version counters. (The one exception — batch() scopes write into
-    private buffers in place — never reaches here: __getitem__ keeps the
-    eager path while `t._batch_edit` is active.)
-
-    Row is the existence proof for the shape: a hollow subclass that
-    bypasses __init__ and exposes `_storage` as a materialize-on-demand
-    property, so every base-class method works unmodified. Hot paths
-    (attribute access, string subscripts) gather a single column, cached;
-    everything else falls through the `_storage` property, which
-    materializes all columns and LATCHES — after the first full access
-    the object behaves as a plain Table permanently. Derived results are
-    plain Tables/Vectors; the deferred type never escapes as a result.
-
-    Eager at defer time (so error timing and observable state don't
-    move): mask type/length validation (in __getitem__) and the survivor
-    popcount — len() and .shape are exact from birth.
+    A source supplies num_rows, schema_columns() and load_column(index, mask).
+    Schema columns are metadata only. A masked child captures the loader and
+    private column shells so it survives materialization or edits of its parent.
     """
 
-    # Class-level defaults: an instance that skipped __init__ must read
-    # as latched-with-nothing, not recurse through __getattr__ on its
-    # own deferral state.
     _mat = None
     _captured = None
     _gathered = None
-    _mask_vec = None
-    _source_loader = None
+    _loader = None
 
-    def __new__(cls, source, mask):
-        # Bypass Table.__new__/__init__ entirely (see Row).
+    def __new__(cls, *args, **kwargs):
         return object.__new__(cls)
 
-    def __init__(self, source, mask):
-        capture = getattr(type(source), '_mask_capture', None)
-        # Capture at the storage level: private shells sharing each immutable
-        # storage O(1), never the source Table or its column objects.
-        if capture is None:
-            captured = tuple(col.copy() for col in source._storage)
-            source_loader = None
-        else:
-            captured, source_loader = capture(source)
-        mask_shell = mask.copy()
+    def __init__(self, source):
+        metadata = Table._from_columns_nocopy(
+            list(source.schema_columns()), warn_duplicates=False,
+        )
+        columns = tuple(metadata.cols())
+        self._initialize(metadata, columns, source.num_rows, source.load_column)
+        _columns.adopt_columns(self, columns)
 
-        # Survivor popcount, eager: len()/shape stay exact and cheap.
-        n = popcount(mask_shell._storage)
-
-        # Deferral state. Table.__setattr__ would route these through
-        # column lookup, so bind them raw.
-        object.__setattr__(self, '_captured', captured)
-        object.__setattr__(self, '_mask_vec', mask_shell)
+    def _initialize(self, metadata, columns, length, loader):
+        # Maps are replaced on writes. Warning history is copied per table.
+        _columns.initialize_table_state(
+            self, length, metadata._column_map, metadata._warned_collisions,
+        )
+        object.__setattr__(self, '_captured', columns)
+        object.__setattr__(self, '_loader', loader)
         object.__setattr__(self, '_gathered', {})
         object.__setattr__(self, '_mat', None)
-        object.__setattr__(self, '_source_loader', source_loader)
-
-        # Slot checklist for bypassing Table.__init__ — mirror
-        # _from_columns_nocopy. The column map is REUSED from the source
-        # (identical names by construction; never mutated in place, only
-        # rebound). _warned_collisions carries as a copy so collision
-        # warnings the source already fired don't re-fire on a post-latch
-        # map rebuild — and a rebuild on our side can't mark the source.
-        object.__setattr__(self, '_dtype',      None)
-        object.__setattr__(self, '_name',       None)
-        object.__setattr__(self, '_repr_rows',  None)
-        object.__setattr__(self, '_length',     n)
-        object.__setattr__(self, '_column_map', source._column_map)
-        object.__setattr__(self, '_warned_collisions',
-                           set(source._warned_collisions))
-        object.__setattr__(self, '_batch_edit', None)
-
-    # ------------------------------------------------------------------
-    # The deferred core: per-column gather + the materialize-and-latch
-    # ------------------------------------------------------------------
 
     def _gather_column(self, idx):
-        """Gather (and cache) one column through the captured snapshot.
-
-        Runs the exact per-column program of the old eager path —
-        shell[mask] takes the accel filter or the pure zip-filter — so
-        results are identical by construction. Cached: the snapshot is
-        immutable, so `q.b + q.b` must not gather twice. The gathered column
-        is table-owned and read-only, exactly like every eager table column.
-        """
         col = self._gathered.get(idx)
         if col is None:
-            if self._source_loader is None:
-                col = self._captured[idx][self._mask_vec]
-            else:
-                col = self._source_loader(idx, self._mask_vec)
+            col = self._loader(idx)
             _columns.adopt_columns(self, (col,))
             self._gathered[idx] = col
         return col
 
     @property
     def _storage(self):
-        """Materialize every column and latch: from here on, every
-        base-class method sees a plain Table. Assembled from the same
-        cached objects the hot paths handed out, so identity behaves
-        like a real Table's. The snapshot is released — a latched
-        MaskedTable no longer pins the source buffers."""
-        mat = self._mat
-        if mat is None:
-            cols = tuple(self._gather_column(i)
-                         for i in range(len(self._captured)))
-            mat = TupleStorage.from_iterable(cols, nullable=False)
-            object.__setattr__(self, '_mat', mat)
-            self._release_snapshot()
-        return mat
+        if self._mat is None:
+            # Reuse columns already handed out. Only release the snapshot
+            # after every load succeeds.
+            cols = tuple(self._gather_column(i) for i in range(len(self._captured)))
+            storage = TupleStorage.from_iterable(cols, nullable=False)
+            object.__setattr__(self, '_storage', storage)
+        return self._mat
 
     @_storage.setter
     def _storage(self, value):
-        # Post-latch rebinds (cell writes and column replacement) land
-        # here via Table.__setattr__'s object.__setattr__, which honors
-        # data descriptors. A rebind IS a latch: whatever storage the
-        # caller installed is now the whole truth.
         object.__setattr__(self, '_mat', value)
         if self._captured is not None:
-            self._release_snapshot()
+            object.__setattr__(self, '_captured', None)
+            object.__setattr__(self, '_gathered', None)
+            object.__setattr__(self, '_loader', None)
 
-    def _release_snapshot(self):
-        object.__setattr__(self, '_captured', None)
-        object.__setattr__(self, '_gathered', None)
-        object.__setattr__(self, '_mask_vec', None)
-        object.__setattr__(self, '_source_loader', None)
+    def _snapshot(self):
+        """Detach a loader from this table before it can latch or mutate."""
+        columns = tuple(col.copy() for col in self._captured)
+        cached = {i: col.copy() for i, col in self._gathered.items()}
+        loader = self._loader
 
-    def _mask_capture(self):
-        """Hand a chained mask this table's snapshot instead of latching.
-
-        `q[m2]` loads a column through q's own program (or q's cached
-        gather) and then applies m2, so untouched columns stay unloaded.
-        The loader closes over the snapshot pieces, never `self`: q may
-        latch and release them later without breaking the chained table.
-        """
-        if self._mat is not None:
-            return tuple(col.copy() for col in self._storage), None
-        captured = tuple(col.copy() for col in self._captured)
-        cached = {idx: col.copy() for idx, col in self._gathered.items()}
-        mask = self._mask_vec
-        source_loader = self._source_loader
-
-        def load(idx, outer):
+        def load(idx, mask):
             col = cached.get(idx)
-            if col is None:
-                if source_loader is None:
-                    col = captured[idx][mask]
-                else:
-                    col = source_loader(idx, mask)
-            return col[outer]
+            return loader(idx, mask) if col is None else col[mask]
 
-        return captured, load
-
-    # ------------------------------------------------------------------
-    # Hot paths: single-column access without materializing
-    # ------------------------------------------------------------------
+        return columns, load
 
     def __getattr__(self, attr):
         # Resolve even indexed accessors from the captured schema.
@@ -231,3 +140,22 @@ class MaskedTable(Table):
             return self._captured
         return Table._schema_columns(self)
 
+
+class MaskedTable(DeferredTable):
+    """Snapshot an immutable source and mask. Batch edits use eager selection."""
+
+    def __init__(self, source, mask):
+        mask = mask.copy()
+        length = popcount(mask._storage)
+        if isinstance(source, DeferredTable) and source._mat is None:
+            columns, loader = source._snapshot()
+        else:
+            columns = tuple(col.copy() for col in source._storage)
+            loader = None
+
+        def load(idx, outer=None):
+            # The outer mask indexes survivors of this mask.
+            result = columns[idx][mask] if loader is None else loader(idx, mask)
+            return result if outer is None else result[outer]
+
+        self._initialize(source, columns, length, load)

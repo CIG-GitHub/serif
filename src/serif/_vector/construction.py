@@ -113,6 +113,14 @@ def new(cls, initial=(), dtype=None, name=None, **kwargs):
     else:
         dtype_hint = dtype
 
+    if dtype_hint is None and type(initial) is list and len(initial) >= 128:
+        kind = type(initial[0])
+        if kind is int or kind is float:
+            from ._rust.construction import pack_dense
+            storage = pack_dense(initial, kind)
+            if storage is not None:
+                return from_storage(cls, storage, Schema(kind, False), name)
+
     data, is_table, dtype = _collect_and_infer(initial, dtype_hint)
 
     if is_table and data:
