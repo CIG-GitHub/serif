@@ -44,7 +44,8 @@ Vector overloads two operators that have no standard meaning
 for data structures in Python:
 
 - `a >> b` → column-bind two vectors into a Table
-- `t << v` → append a column to an existing table
+- `t >> {"y": v}` → add a column named `y`
+- `t << other_table` → append rows, pairing columns by position
 
 These operators are chosen because:
 
@@ -52,8 +53,7 @@ These operators are chosen because:
 - they avoid conflict with Python arithmetic
 - they keep table expressions compact in notebooks
 
-If you are accustomed to native Python's meaning of shift operators,
-be aware that Vector uses them exclusively for table assembly.
+For integer bit shifts, use `bit_lshift` and `bit_rshift`.
 
 ## 4. Boolean Operators Behave Numerically
 

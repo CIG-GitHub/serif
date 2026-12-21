@@ -1,0 +1,44 @@
+# Serif documentation
+
+## Getting started
+
+[Install Serif](../README.md#installation), then follow the [quickstart](../README.md#quickstart)
+to build a table, calculate a column and filter rows. If you already use Python,
+[Serif vs Python](serif-vs-python.md) covers the differences you are likely to notice first.
+
+## How to work with data
+
+| I want to… | Start here |
+|---|---|
+| Read a CSV or save a table | [CSV and Parquet](../README.md#csv-and-parquet) |
+| Find a column with spaces or punctuation in its name | [Dot access and original names](naming.md#table) |
+| Select rows and columns together | [Two-axis indexing](indexing.md#23-two-axis-indexing) |
+| Filter rows when the mask contains `None` | [Filtering and assignment](null-semantics.md#filtering-and-assignment) |
+| Find or replace missing values | [Explicit null tools](null-semantics.md#explicit-null-tools) |
+| Add columns or append rows with `>>` and `<<` | [Table operators](gotchas.md#-and--build-tables) |
+| Change a cell or replace a column | [Writing through the table](mutation.md#what-works) |
+| Join two tables | [Join types and examples](joins-aggregations.md#joins) |
+| Check whether join keys must be unique | [Cardinality expectations](joins-aggregations.md#cardinality-expectations) |
+| Calculate one total per group | [Group and summarize](joins-aggregations.md#aggregate-group-and-summarize) |
+| Keep each row and calculate a running total | [Window example](joins-aggregations.md#window-for-running-totals) |
+
+## Reference
+
+- [Indexing](indexing.md) and [naming](naming.md) cover selectors, column names and duplicates.
+- [Missing values](null-semantics.md) covers comparisons, Boolean logic and reductions.
+- [Table and Vector display](repr.md) explains how to read the preview.
+- [Exceptions](exceptions.md) and [common surprises](gotchas.md) help diagnose unexpected results.
+- [Performance](performance.md) covers operation costs and optional accelerators.
+
+## Understanding Serif
+
+- [The table model](table-model.md) and [why Table is a Vector](table-is-a-vector.md) explain how rows and columns fit together.
+- [Mutation](mutation.md) and [aliasing](aliasing.md) explain which objects see an edit and why a previously read column keeps its value.
+- [Design philosophy](design-philosophy.md) explains how Serif handles ambiguity.
+
+## Contributing
+
+Start with the [contribution guidelines](../CONTRIBUTING.md) and [development setup](development.md).
+Use the [design invariants](invariants.md) to check expected behavior.
+For background on past decisions, see the [doctrine audit](doctrine-audit.md),
+[refactoring plan](refactoring-plan.md) and [public API inventory](development/api-inventory.md).
