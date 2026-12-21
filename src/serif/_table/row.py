@@ -3,7 +3,8 @@
 from ..errors import SerifTypeError
 from ..vector import Vector
 from .._vector.element_api import resolve_capability
-from .._vector.storage import ArrayStorage, TupleStorage
+from .._vector.dtype import Schema
+from .._vector.storage import TupleStorage, row_backing
 from . import columns as _columns
 
 
@@ -24,61 +25,19 @@ class Row(Vector):
         return object.__new__(cls)
 
     def __init__(self, table, index=0):
-        # Grab the raw backing store for each column.
-        # For non-nullable ArrayStorage we normally use the array.array directly
-        # — this avoids materialising O(N) Python int/float objects upfront
-        # (which would happen inside to_tuple()). If iteration starts inside a
-        # batch() scope, copy that already-mutable buffer once so retained rows
-        # remain stable. For nullable ArrayStorage or TupleStorage, fall back to
-        # the existing tuple path so null-handling stays correct.
-        def _backing(storage):
-            if isinstance(storage, ArrayStorage) and storage._mask is None:
-                if table._batch_edit is not None:
-                    return storage._data[:]
-                return storage._data  # array.array — O(1) index, lazy boxing
-            return storage.to_tuple()
-
         self._columns = tuple(table._storage)
-        self._raw_cols = [_backing(col._storage) for col in self._columns]
+        snapshot = table._batch_edit is not None
+        self._raw_cols = [row_backing(col._storage, snapshot=snapshot) for col in self._columns]
         self._column_map = table._column_map
         self._index = index
 
-        # Smart Dtype Inference (Runs once per table iteration/access)
-        # If all columns are the same type, the row is that type.
-        # Otherwise, it's an object vector.
-        from .._vector.dtype import Schema
-
-        if not table._storage:
-            self._dtype = Schema(object, True)
+        # Only homogeneous rows inherit a column kind.
+        schemas = [col._dtype for col in self._columns]
+        kinds = {schema.kind for schema in schemas}
+        if len(kinds) == 1:
+            self._dtype = Schema(kinds.pop(), any(schema.nullable for schema in schemas))
         else:
-            # Check uniformity of column types
-            col_dtypes = [col._dtype for col in table._storage]
-            unique_kinds = {dt.kind for dt in col_dtypes}
-
-            if len(unique_kinds) == 1:
-                # Homogeneous (Matrix-like)
-                kind = unique_kinds.pop()
-                # If ANY column is nullable, the row vector must be nullable
-                is_nullable = any(dt.nullable for dt in col_dtypes)
-                self._dtype = Schema(kind, is_nullable)
-            else:
-                # Heterogeneous (DataFrame-like)
-                self._dtype = Schema(object, True)
-
-        # CRITICAL: We DO NOT call super().__init__()
-        # calling Vector.__init__ would materialize the data and kill performance.
-        # We are a "Hollow" Vector.
-
-    @classmethod
-    def _from_shared_snapshot(cls, source, index):
-        """Create a fixed-index Row sharing an existing column snapshot."""
-        row = object.__new__(cls)
-        row._columns = source._columns
-        row._raw_cols = source._raw_cols
-        row._column_map = source._column_map
-        row._index = index
-        row._dtype = source._dtype
-        return row
+            self._dtype = Schema(object, True)
 
     @property
     def _storage(self):
@@ -90,7 +49,7 @@ class Row(Vector):
         values at access time makes every one of them work on a Row without
         copying anything until the moment it's actually needed.
         """
-        return TupleStorage(tuple(col[self._index] for col in self._raw_cols))
+        return TupleStorage(tuple(self))
 
     def _clone(self, new_storage, dtype=..., name=...):
         # An operation result derived from a Row is a value, not a view —
@@ -172,4 +131,10 @@ def iter_rows(table):
     first = Row(table, 0)
     yield first
     for index in range(1, n):
-        yield Row._from_shared_snapshot(first, index)
+        row = object.__new__(Row)
+        row._columns = first._columns
+        row._raw_cols = first._raw_cols
+        row._column_map = first._column_map
+        row._dtype = first._dtype
+        row._index = index
+        yield row

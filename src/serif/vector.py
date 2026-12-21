@@ -15,6 +15,7 @@ from ._vector import selection as _selection
 from ._vector import transforms as _transforms
 from ._vector.dtype import Schema
 from ._vector.dtype import promote_kinds
+from ._vector.storage import decimal_parameters
 from ._vector.storage import storage_from_known_iterable
 
 from datetime import date
@@ -57,6 +58,13 @@ class Vector():
     def schema(self):
         """Get the Schema (kind, nullable) of this vector."""
         return self._dtype
+
+    def _column_type(self):
+        """Family, nullability, decimal parameters and ordered categories."""
+        schema = self._dtype
+        if schema is None:
+            return 'untyped', False, None, None
+        return schema.kind.__name__, schema.nullable, decimal_parameters(self._storage), None
 
 
     def __new__(cls, initial=(), dtype=None, name=None, **kwargs):

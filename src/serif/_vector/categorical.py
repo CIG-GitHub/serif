@@ -134,6 +134,9 @@ class _Category(Vector):
         """Ordered category tuple."""
         return self._categories
 
+    def _column_type(self):
+        return 'category', self._dtype.nullable, None, self.categories
+
     def _code_of(self, value: str) -> int:
         """Return the integer code for a string value. Raises if not in categories."""
         try:

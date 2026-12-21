@@ -1,6 +1,7 @@
 """Display and repr logic for Vector and Table."""
 
 from __future__ import annotations
+from collections import Counter, defaultdict
 from datetime import date, datetime
 from typing import List
 from .naming import _get_reserved_names
@@ -100,7 +101,7 @@ def _compute_headers(cols, col_indices, column_map):
     """Given Table columns and indices, returns display_names, sanitized_names, dtypes."""
     display_names = []
     sanitized_names = []
-    dtypes = []
+    types = []
     for idx in col_indices:
         col = cols[idx]
         display_names.append(col._name)
@@ -111,37 +112,21 @@ def _compute_headers(cols, col_indices, column_map):
             san = _disambiguate(san, idx)
         sanitized_names.append(san)
 
-        dtypes.append(_dtype_str(col))
+        types.append(col._column_type())
 
-    return display_names, sanitized_names, dtypes
+    return display_names, sanitized_names, types
 
 
-def _dtype_str(col, with_params: bool = False) -> str:
-    """Display string for a column's dtype: 'category', kind name, or 'untyped',
-    with a '?' suffix when nullable.
-
-    with_params adds the schema parameters some backends carry —
-    'Decimal(18,2)?' (precision, scale — the SQL/parquet convention) and
-    'category(3)' (cardinality). Used by t._ and the 1-D vector footer,
-    which are exact; the per-column header tags stay family-level so
-    column widths stay calm."""
-    if not col._dtype:
-        return "untyped"
-    from serif._vector.categorical import _Category
-    if isinstance(col, _Category):
-        dtype_str = 'category'
-        if with_params:
-            dtype_str += f'({len(col._categories)})'
-    else:
-        dtype_str = col._dtype.kind.__name__
-        if with_params:
-            from serif._vector.storage import DecimalStorage
-            st = col._storage
-            if isinstance(st, DecimalStorage):
-                dtype_str += f'({st._precision},{st._scale})'
-    if col._dtype.nullable:
-        dtype_str += '?'
-    return dtype_str
+def _dtype_str(info, with_params=False):
+    """Headers show families. Exact views add decimal parameters or category count."""
+    label, nullable, decimal, categories = info
+    if with_params:
+        if categories is not None:
+            label += f'({len(categories)})'
+        elif decimal is not None:
+            precision, scale = decimal
+            label += f'({precision},{scale})'
+    return label + '?' if nullable else label
 
 
 def _category_order_str(categories: tuple, max_chars: int = 48) -> str:
@@ -184,36 +169,15 @@ def _family_summary(cols) -> str:
         <str, int?, date>
         <float, int*, str, date>
     """
-    from serif._vector.categorical import _Category
-    from serif._vector.storage import DecimalStorage
-
-    order   = []   # family names in first-appearance (column) order
-    flavors = {}   # family -> set of (nullable, params) variants seen
-    counts  = {}
-
+    counts = Counter()
+    flavors = defaultdict(set)
     for col in cols:
-        if isinstance(col, _Category):
-            family = 'category'
-        elif col._dtype:
-            family = col._dtype.kind.__name__
-        else:
-            family = 'untyped'
-        nullable = bool(col._dtype and col._dtype.nullable)
-        st = col._storage
-        params = ((st._scale, st._precision)
-                  if isinstance(st, DecimalStorage) else None)
-        if family not in flavors:
-            order.append(family)
-            flavors[family] = set()
-            counts[family] = 0
-        flavors[family].add((nullable, params))
+        family, nullable, decimal, _ = col._column_type()
         counts[family] += 1
-
-    # Most common first; sorted() is stable, so ties keep column order.
-    ranked = sorted(order, key=lambda f: -counts[f])
+        flavors[family].add((nullable, decimal))
 
     parts = []
-    for family in ranked:
+    for family, _ in counts.most_common():
         variants = flavors[family]
         if len(variants) > 1:
             parts.append(family + '*')
@@ -252,19 +216,9 @@ class _SchemaView:
             return "# 0×0 table"
 
         shown = min(ncols, self._MAX_COLS)
-        disp, san, _ = _compute_headers(cols, range(shown), self._tbl._column_map)
-
-        # t._ is the exact view (the footer is deliberately lossy and points
-        # here): dtypes carry schema params — Decimal(18,2)?, category(3) —
-        # and categoricals get their ordering spelled out, since category
-        # order IS the schema for them.
-        from serif._vector.categorical import _Category
-        dtypes  = [_dtype_str(cols[i], with_params=True) for i in range(shown)]
-        details = [
-            _category_order_str(cols[i]._categories)
-            if isinstance(cols[i], _Category) else ""
-            for i in range(shown)
-        ]
+        disp, san, types = _compute_headers(cols, range(shown), self._tbl._column_map)
+        dtypes = [_dtype_str(info, with_params=True) for info in types]
+        details = [_category_order_str(cats) if cats else "" for _, _, _, cats in types]
 
         accessors = ["." + s for s in san]
         originals = [
@@ -381,7 +335,7 @@ def _footer(pv, dtype_text=None) -> str:
     if len(shape) == 1:
         # Vector footers are EXACT (unlike the lossy table family summary):
         # one column has no crowd to scan, so params show here.
-        return f"# {len(pv)} element vector <{_dtype_str(pv, with_params=True)}>"
+        return f"# {len(pv)} element vector <{_dtype_str(pv._column_type(), with_params=True)}>"
     
     if len(shape) == 2:
         if dtype_text is not None:
@@ -450,8 +404,8 @@ def _repr_table(tbl) -> str:
         col_indices = list(range(num_cols))
 
     # Headers + dtypes
-    disp, san, dtypes_displayed = _compute_headers(
-        metadata_cols, col_indices, tbl._column_map)
+    disp, san, types = _compute_headers(metadata_cols, col_indices, tbl._column_map)
+    dtypes_displayed = [_dtype_str(info) for info in types]
 
     # Project only the visible columns from wide deferred tables. When every
     # column is visible, retain the established full-access latch so the source
