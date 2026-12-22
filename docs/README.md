@@ -2,9 +2,11 @@
 
 ## Getting started
 
-[Install Serif](../README.md#installation), then follow the [quickstart](../README.md#quickstart)
-to build a table, calculate a column and filter rows. If you already use Python,
-[Serif vs Python](serif-vs-python.md) covers the differences you are likely to notice first.
+[Install Serif](../README.md#installation), then choose a starting point.
+
+- **[Quickstart](../README.md#quickstart)** — try short examples of vectors, tables and file I/O.
+- **[Which coffee shop sold more?](tutorials/coffee-sales.md)** — follow a five-minute analysis from a CSV to a corrected sales report.
+- **[Serif vs Python](serif-vs-python.md)** — check where Serif differs from familiar Python behavior.
 
 ## How to work with data
 

@@ -56,6 +56,9 @@ pip install "serif[numpy,pyarrow]"
 
 ## Quickstart
 
+For a five-minute walkthrough, try [Which coffee shop sold more?](docs/tutorials/coffee-sales.md)
+You’ll read a CSV, check a missing quantity and compare sales by shop.
+
 ### Vectors
 
 ```python
