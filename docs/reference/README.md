@@ -17,6 +17,12 @@
 - [Convert values](vector.md#conversion), [handle missing values](vector.md#missing-values) or [test membership and types](vector.md#membership-and-types).
 - [Sort and find distinct values](vector.md#ordering-and-uniqueness), [shift bits](vector.md#bit-shifts) or [reduce a Vector](vector.md#reductions).
 
+## [Table](table.md)
+
+- [Inspect rows and columns](table.md#inspection), [copy or edit a Table](table.md#copying-and-editing) or [rename and drop columns](table.md#column-layout).
+- [Sort or deduplicate rows](table.md#row-operations), [transform cells](table.md#cell-operations) or [summarize columns](table.md#column-reductions).
+- [Join tables](table.md#joins), [aggregate groups or calculate windows](table.md#groups-and-windows) or [convert and save data](table.md#export-and-parquet).
+
 ## Operations
 
 In these examples, `v` is a Vector and `t` is a Table.
