@@ -141,3 +141,7 @@ them to PyPI with Twine.
 See [CONTRIBUTING.md](../CONTRIBUTING.md) for guidelines and the PR
 process, and [docs/design-philosophy.md](design-philosophy.md) for the
 principles a change must satisfy — features must earn their place.
+
+## Public API review
+
+The [discoverability audit](development/api-inventory.md) maps Table and Vector operations to runtime completion, Python syntax and existing guides. It also records documentation gaps and examples for checking assignment behavior.
