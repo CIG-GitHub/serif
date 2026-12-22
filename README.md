@@ -153,20 +153,12 @@ unchanged until the table has materialized.
 
 ## Documentation
 
-- [Design Philosophy](docs/design-philosophy.md) — the principles everything else answers to
-- [Serif vs Python](docs/serif-vs-python.md) — the few intentional departures
-- [Table Model](docs/table-model.md) — the column-major table
-- [Indexing](docs/indexing.md) — slicing, masking, and selection rules
-- [Null Semantics](docs/null-semantics.md) — `None`, three-valued logic, verdicts
-- [Joins & Aggregations](docs/joins-aggregations.md) — detailed examples and patterns
-- [Naming](docs/naming.md) — column names and sanitization
-- [Repr](docs/repr.md) — what the display shows and why
-- [Invariants](docs/invariants.md) — the promises the internals keep
-- [Exceptions](docs/exceptions.md) — error types and when they raise
-- [Aliasing](docs/aliasing.md) — copy-on-write
-- [Performance](docs/performance.md) — complexity of the core operations
-- [Gotchas](docs/gotchas.md) — sharp edges worth knowing up front
-- [Development](docs/development.md) — running tests, project structure
+[Browse the documentation](docs/README.md) or jump to a task.
+
+- [Select rows and columns](docs/indexing.md) or [edit values](docs/mutation.md).
+- [Handle missing data](docs/null-semantics.md) or [join and summarize tables](docs/joins-aggregations.md).
+- [Look up an exception](docs/exceptions.md) or [check common surprises](docs/gotchas.md).
+- [Understand the table model](docs/table-model.md) or [set up a development environment](docs/development.md).
 
 ## License
 

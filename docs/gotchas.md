@@ -66,9 +66,19 @@ aggregate returns an `int`, the elementwise form returns a `Vector`.
 
 ## `<<` and `>>` build tables
 
-Shift operators are spoken for: `a >> b` column-binds vectors into a
-Table, `t << v` appends a column. Integer bit-shifts are available as
-`bit_lshift`/`bit_rshift`. See
+Use `>>` to add columns and `<<` to append rows. Both return a new table.
+When appending another table, Serif pairs columns by position.
+
+```python
+from serif import Table
+
+t = Table({"x": [1, 2]})
+assert (t >> {"y": [3, 4]}).to_dict() == {"x": [1, 2], "y": [3, 4]}
+assert (t << Table({"x": [3]})).to_dict() == {"x": [1, 2, 3]}
+assert t.to_dict() == {"x": [1, 2]}
+```
+
+For integer bit shifts, use `bit_lshift` and `bit_rshift`. See
 [serif-vs-python.md](serif-vs-python.md) for the full list of
 intentional departures.
 
