@@ -11,6 +11,12 @@
 | [`Vector.filled`](construction.md#vectorfilled) | Repeat one value a fixed number of times. |
 | [`Table`](construction.md#table) | Build a table from named columns, vectors or rows. |
 
+## [Vector](vector.md)
+
+- [Inspect values and shape](vector.md#inspection) or [name, copy and freeze a Vector](vector.md#names-copies-and-freezing).
+- [Convert values](vector.md#conversion), [handle missing values](vector.md#missing-values) or [test membership and types](vector.md#membership-and-types).
+- [Sort and find distinct values](vector.md#ordering-and-uniqueness), [shift bits](vector.md#bit-shifts) or [reduce a Vector](vector.md#reductions).
+
 ## Operations
 
 In these examples, `v` is a Vector and `t` is a Table.
