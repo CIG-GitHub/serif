@@ -156,7 +156,8 @@ unchanged until the table has materialized.
 
 ## Documentation
 
-[Browse the documentation](docs/README.md) or jump to a task.
+[Browse the documentation](docs/README.md) or look up a call in the
+[API reference](docs/reference/README.md).
 
 - [Select rows and columns](docs/indexing.md) or [edit values](docs/mutation.md).
 - [Handle missing data](docs/null-semantics.md) or [join and summarize tables](docs/joins-aggregations.md).

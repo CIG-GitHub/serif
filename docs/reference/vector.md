@@ -1,6 +1,6 @@
 # Vector
 
-[API reference](README.md) · [Constructor](construction.md#vector) · [Vector.filled](construction.md#vectorfilled)
+[API reference](README.md) · [Constructor](construction.md#vector) · [Vector.filled](construction.md#vectorfilled) · [Strings, categories and dates](typed.md) · [Math and statistics](numeric.md)
 
 A Vector holds an ordered sequence of values. This page covers one-dimensional
 Vectors, including columns read from a Table. The available methods also

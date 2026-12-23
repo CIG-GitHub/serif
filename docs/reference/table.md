@@ -1,6 +1,6 @@
 # Table
 
-[API reference](README.md) · [Constructor](construction.md#table) · [Vector](vector.md)
+[API reference](README.md) · [Constructor](construction.md#table) · [Vector](vector.md) · [Operators and indexing](operators.md) · [File functions](io.md)
 
 A Table holds equal-length columns. Each column is a Vector with its own
 schema. In the examples below, `t` is a Table.
