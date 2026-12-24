@@ -29,3 +29,7 @@ ENV/
 
 # Rust build output
 rust/target/
+
+# Isolated comparison environments
+.venv-reference/
+.venv-candidate/
