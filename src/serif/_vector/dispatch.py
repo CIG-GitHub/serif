@@ -161,3 +161,25 @@ def is_in(storage, members, match_null):
 
         return arrow.is_in_strings(storage, members, match_null)
     return result
+
+
+def string_method(storage, method, args, kwargs):
+    """Only specialize exact call forms. Python owns argument validation."""
+    from .storage import StringStorage
+
+    if kwargs or not isinstance(storage, StringStorage) or not len(storage):
+        return DECLINED
+    if method in ('lower', 'upper') and not args and storage._buf.isascii():
+        # ASCII case conversion cannot change byte lengths or cross a row
+        # boundary. Reuse the immutable offsets and validity information.
+        data = storage._buf.lower() if method == 'lower' else storage._buf.upper()
+        mask = storage._mask
+        if mask is not None and not mask.any_null():
+            mask = None
+        return StringStorage(data, storage._offsets, mask)
+    if (method in ('startswith', 'endswith', 'split')
+            and len(args) == 1 and type(args[0]) is str):
+        from ._rust import strings
+
+        return strings.literal(storage, method, args[0])
+    return DECLINED

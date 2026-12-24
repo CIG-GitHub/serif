@@ -1,5 +1,10 @@
 """Curated per-dtype element capabilities."""
 
+from .._execution import DECLINED
+from . import dispatch as _dispatch
+from .dtype import Schema
+from .storage import storage_has_nulls
+
 
 _CAPABILITIES = {}
 
@@ -14,6 +19,12 @@ def _elementwise_method(scalar_kind, method_name, result_kind):
     """Build and register one explicit per-element method."""
     def proxy(self, *args, **kwargs):
         Vector = _vector_class()
+        if scalar_kind is str:
+            storage = _dispatch.string_method(self._storage, method_name, args, kwargs)
+            if storage is not DECLINED:
+                return Vector._from_storage(
+                    storage, Schema(result_kind, storage_has_nulls(storage)),
+                )
         values = (
             (
                 getattr(element, method_name)(*args, **kwargs)

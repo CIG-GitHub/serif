@@ -11,6 +11,17 @@
   differ in their final rounding within the bounds pinned by the conformance
   suite.
 
+## String operations
+
+- For an ASCII column, `lower()` and `upper()` transform the entire byte
+  buffer at once. Row boundaries and missing values stay in place. A
+  non-ASCII column uses Python's Unicode case rules for each string.
+- With Rust installed, `startswith(prefix)`, `endswith(suffix)` and
+  `split(separator)` can read unmasked UTF-8 columns directly. These paths
+  accept one positional string. Each split still produces a Python list.
+  Null masks, tuple prefixes, start/end positions, whitespace splitting
+  and split limits use Python's regular string methods.
+
 ## Indexing
 - **Slices:** O(k) where k is slice length
 - **Boolean masks:** O(n) scan + O(m) result construction
