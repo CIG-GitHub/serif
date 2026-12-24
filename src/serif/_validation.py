@@ -4,6 +4,16 @@ from .errors import SerifTypeError
 from .errors import SerifValueError
 
 
+def type_mismatch(operation, expected, value, *, index=None, hint=None):
+    """Report a rule, the observed input and an optional recovery step."""
+    actual = type(value).__name__
+    if type(value) is int and value.bit_length() <= 64:
+        actual = f"{value} (int)"
+    location = "" if index is None else f" at zero-based index {index}"
+    message = f"{operation} expected {expected}.\nReceived {actual}{location}."
+    return f"{message}\n{hint}" if hint else message
+
+
 def require_bool(value, name):
     if type(value) is not bool:
         raise SerifTypeError(f"{name} must be bool, got {type(value).__name__}")

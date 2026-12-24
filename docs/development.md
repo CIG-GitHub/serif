@@ -183,3 +183,47 @@ modules = (serif.table, serif.vector, serif.display)
 results = [doctest.testmod(module) for module in modules]
 assert not any(result.failed for result in results)
 ```
+
+## Writing error messages
+
+Keep the same order for argument diagnostics. Give each part its own line.
+
+1. Name the public operation and explain the expected rule in the user's
+   vocabulary. Include the argument name.
+2. State what Serif received. For an invalid element include its zero-based
+   index. Omit the index when the argument itself is invalid.
+3. Give a reliable next step when available. Explain what each choice does
+   without guessing the caller's intent.
+
+For `reverse=1` the entire argument is invalid.
+
+```text
+Table.sort_by() expected reverse to be a boolean, a list of booleans or a tuple of booleans.
+Received 1 (int).
+Use True for descending or False for ascending.
+```
+
+For `reverse=[True, 1]` with two sort keys, only the second direction is invalid.
+
+```text
+Table.sort_by() expected one boolean per sort key in reverse.
+Received 1 (int) at zero-based index 1.
+Use True for descending or False for ascending.
+```
+
+- Use `type_mismatch` in `_validation.py` for argument type errors. It shows
+  small built-in integers for options and otherwise reports the type alone.
+  Avoid rendering user objects or materializing deferred data.
+- For invalid values, quote a short, safe option when it identifies the
+  problem. For user data prefer a type, position, shape or count. Avoid
+  dumping cell contents, whole collections or backend internals.
+- Add a concrete next step only when the remedy follows from the failure.
+  For a repeated assignment target, “Select each destination only once per
+  statement” explains the rule. For an integer passed as a boolean, guessing
+  whether the user meant `True` or `False` would be misleading.
+- Preserve the [exception class](exceptions.md), validation order and
+  failure conditions. Keep existing diagnostic details when adding context.
+  Never coerce inputs to make a suggested fix work.
+- Exercise the public call in pytest. Check the exception class and the
+  meaningful details separately so punctuation can evolve. Include nearby
+  valid inputs and check that reporting the error cannot mask the failure.
