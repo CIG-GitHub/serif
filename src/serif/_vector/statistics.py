@@ -112,15 +112,19 @@ class StatisticsAccessor:
         return self._vector
 
     def mean(self):
+        """Return the arithmetic mean of known values, or None without observations."""
         return _univariate(self._vector, 'mean', accelerated=True)
 
     def fmean(self):
+        """Return the floating-point mean of known values, or None if empty."""
         return _univariate(self._vector, 'fmean', accelerated=True)
 
     def geometric_mean(self):
+        """Return the geometric mean of known positive values, or None if empty."""
         return _univariate(self._vector, 'geometric_mean')
 
     def harmonic_mean(self, weights=None):
+        """Return the harmonic mean, omitting missing observations or incomplete weight pairs."""
         if weights is None:
             return _univariate(self._vector, 'harmonic_mean')
         values, known_weights = _paired_values(
@@ -134,23 +138,33 @@ class StatisticsAccessor:
         return _statistics.harmonic_mean(values, weights=known_weights)
 
     def median(self):
+        """Return the middle known value, averaging the middle pair for even samples."""
         return _univariate(self._vector, 'median', accelerated=True)
 
     def median_low(self):
+        """Return the lower middle known value, or None if empty."""
         return _univariate(self._vector, 'median_low', accelerated=True)
 
     def median_high(self):
+        """Return the upper middle known value, or None if empty."""
         return _univariate(self._vector, 'median_high', accelerated=True)
 
     def mode(self):
+        """Return the first most frequent known value, or None if empty."""
         return _univariate(self._vector, 'mode')
 
     def multimode(self):
+        """List all most frequent known values in encounter order, or [] if empty."""
         return _statistics.multimode(_known_values(self._vector))
 
     def quantiles(self, *, n=4, method='exclusive'):
         # Preserve explicit argument errors even when null stripping leaves
         # too few observations to calculate cut points.
+        """Return n - 1 cut points, or None with fewer than two known values.
+
+        Choose method="inclusive" to treat the extremes as population bounds.
+        The default "exclusive" treats them as sample observations.
+        """
         if n < 1:
             raise _statistics.StatisticsError('n must be at least 1')
         if method not in ('exclusive', 'inclusive'):
@@ -164,6 +178,7 @@ class StatisticsAccessor:
         )
 
     def pvariance(self, mu=None):
+        """Return population variance of known values, optionally using mean mu."""
         return _univariate(
             self._vector,
             'pvariance',
@@ -172,6 +187,7 @@ class StatisticsAccessor:
         )
 
     def variance(self, xbar=None):
+        """Return sample variance for at least two known values, optionally using mean xbar."""
         return _univariate(
             self._vector,
             'variance',
@@ -181,6 +197,7 @@ class StatisticsAccessor:
         )
 
     def pstdev(self, mu=None):
+        """Return population standard deviation of known values, optionally using mean mu."""
         return _univariate(
             self._vector,
             'pstdev',
@@ -189,6 +206,7 @@ class StatisticsAccessor:
         )
 
     def stdev(self, xbar=None):
+        """Return sample standard deviation, or None with fewer than two known values."""
         return _univariate(
             self._vector,
             'stdev',
@@ -198,12 +216,19 @@ class StatisticsAccessor:
         )
 
     def covariance(self, other):
+        """Return sample covariance, or None with fewer than two complete pairs."""
         return _bivariate(self._vector, other, 'covariance')
 
     def correlation(self, other):
+        """Return Pearson correlation, or None with fewer than two complete pairs."""
         return _bivariate(self._vector, other, 'correlation')
 
     def linear_regression(self, other):
+        """Fit other against this Vector and return slope and intercept.
+
+        Pair observations by position, skipping pairs missing either value.
+        Return None with fewer than two complete pairs.
+        """
         return _bivariate(self._vector, other, 'linear_regression')
 
 

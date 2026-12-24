@@ -22,16 +22,42 @@ from .errors import SerifTypeError
 
 
 class Table(Vector):
-    """ Multiple columns of the same length """
+    """A two-dimensional collection of equal-length columns.
+
+    Parameters
+    ----------
+    initial : dict or sequence, optional
+        A dict supplies named columns. A sequence of Vectors supplies columns.
+        Rectangular nested lists or tuples supply rows.
+    dtype : type or Schema, optional
+        For individual column types, supply explicitly typed Vectors.
+    name : str, optional
+        Table label, available as table_name.
+
+    Inspect columns with t._ and select rows with t[mask]. Use t >> other
+    to add columns or t << other to append rows. Both return new tables.
+    Write through t[row, column] to change the table. Previously read
+    columns keep their values.
+
+    Examples
+    --------
+    >>> from serif import Table
+    >>> t = Table({"Unit price": [3, 4], "qty": [2, 1]})
+    >>> priced = t >> {"total": t.unit_price * t.qty}
+    >>> list(priced.total)
+    [6, 4]
+    """
     _length = None
     _repr_rows = None  # Optional table-specific repr row count override
     _ndims = 2
     _batch_edit = None
     
     def __new__(cls, initial=(), dtype=None, name=None):
+        """Allocate a Table without inferring a one-dimensional Vector type."""
         return super(Vector, cls).__new__(cls)
 
     def __init__(self, initial=(), dtype=None, name=None):
+        """Build equal-length columns from named data, Vectors or rows. See Table."""
         # Handle dict initialization {name: values, ...}
         if isinstance(initial, dict):
             # An existing 1-D vector snapshots via copy() — O(1) storage
@@ -101,11 +127,13 @@ class Table(Vector):
         _columns.refresh_column_map(self)
 
     def __len__(self):
+        """Return the number of rows. Use len(t.cols()) for the column count."""
         # Every constructor records the row count, including zero-column tables.
         return self._length
 
     @property
     def shape(self):
+        """Return (row count, column count)."""
         return (self._length, len(self._schema_columns()))
 
     @property
@@ -120,6 +148,7 @@ class Table(Vector):
 
     @property
     def vector_name(self):
+        """Unavailable on Tables. Use table_name instead."""
         # De-linked from Vector: a Table's name is a table_name.
         raise AttributeError(
             "Table has no 'vector_name' — use '.table_name'."
@@ -159,6 +188,7 @@ class Table(Vector):
 
         Examples
         --------
+        >>> from serif import Table
         >>> t = Table({'x': [1, 2], 'y': [3, 4]})
         >>> t.column_names()
         ['x', 'y']
@@ -188,6 +218,7 @@ class Table(Vector):
 
         Examples
         --------
+        >>> from serif import Table
         >>> t = Table({'x': [1, 2], 'y': [3, 4]})
         >>> t.to_dict()
         {'x': [1, 2], 'y': [3, 4]}
@@ -200,6 +231,7 @@ class Table(Vector):
 
     @classmethod
     def filled(cls, value, length, typesafe=False):
+        """Raises SerifTypeError. Build named columns with Vector.filled(value, length)."""
         raise SerifTypeError(
             "Table.filled() is ambiguous because a table has columns. "
             "Build named filled columns instead, e.g. "
@@ -215,11 +247,11 @@ class Table(Vector):
         return _lifting.to_object(self)
 
     def fillna(self, value):
-        """Fill null cells in every column with *value*."""
+        """Return a new Table replacing None in every column with the same value."""
         return _lifting.fillna(self, value)
 
     def coalesce(self, *others):
-        """Coalesce same-shaped Tables positionally, preserving this metadata."""
+        """Return the first known cell at each position across same-shaped Tables."""
         return _coalesce.coalesce(self, *others)
 
     def is_na(self):
@@ -231,7 +263,7 @@ class Table(Vector):
         return _lifting.is_type(self, types)
 
     def is_in(self, members):
-        """Return a same-shaped bool Table testing membership per cell."""
+        """Test membership per cell. Missing cells match None or otherwise yield None."""
         return _lifting.is_in(self, members)
 
     def dropna(self):
@@ -278,9 +310,15 @@ class Table(Vector):
 
     @property
     def T(self):
+        """Return a new Table exchanging rows and columns."""
         return _transpose.transpose(self)
 
     def __getitem__(self, key):
+        """Select a row, column, row subset or two-axis region.
+
+        t[i] reads a row, t["x"] reads a column, and t[i, "x"] reads one cell.
+        Use t[mask] for rows and t[:, i] for a column by position.
+        """
         if isinstance(key, str):
             index = _columns.resolve_column_key(self._schema_columns(), key, self._column_map)
             return self._column_at(index)
@@ -339,6 +377,7 @@ class Table(Vector):
         return _iter_rows(self)
 
     def __repr__(self):
+        """Return a preview of the columns, rows and shape."""
         from .display import _printr
         return _printr(self)
 
@@ -376,111 +415,140 @@ class Table(Vector):
         return _lifting.logical_from(self, left, kleene_func)
 
     def __rshift__(self, other):
-        """ The >> operator behavior has been overridden to add the column(s) of other to self
+        """Return a new Table with columns appended from a dict, Vector or Table.
+
+        For example, t >> {"total": t.price * t.qty} leaves t unchanged.
+        The spelling t >>= other rebinds t to the result.
         """
         return _columns.compose(self, other)
 
 
     def __lshift__(self, other):
-        """ The << operator behavior has been overridden to attempt to concatenate (append) the new array to the end of the first
-        """
+        """Append rows in a new Table, pairing columns by position."""
         return _rows.concatenate(self, other)
 
     def __neg__(self):
+        """Return -self column by column."""
         return _lifting.neg(self)
 
     def __pos__(self):
+        """Return +self column by column."""
         return _lifting.pos(self)
 
     def __abs__(self):
+        """Return abs(self) column by column."""
         return _lifting.abs(self)
 
     def __invert__(self):
+        """Return ~self column by column."""
         return _lifting.invert(self)
 
     def __and__(self, other):
+        """Return self & other column by column."""
         return _lifting.bit_and(self, other)
 
     def __or__(self, other):
+        """Return self | other column by column."""
         return _lifting.bit_or(self, other)
 
     def __xor__(self, other):
+        """Return self ^ other column by column."""
         return _lifting.bit_xor(self, other)
 
     def __rand__(self, other):
+        """Return other & self column by column."""
         return _lifting.rbit_and(self, other)
 
     def __ror__(self, other):
+        """Return other | self column by column."""
         return _lifting.rbit_or(self, other)
 
     def __rxor__(self, other):
+        """Return other ^ self column by column."""
         return _lifting.rbit_xor(self, other)
     
     def __add__(self, other):
+        """Return self + other column by column."""
         return _lifting.add(self, other)
     
     def __sub__(self, other):
+        """Return self - other column by column."""
         return _lifting.sub(self, other)
     
     def __mul__(self, other):
+        """Return self * other column by column."""
         return _lifting.mul(self, other)
     
     def __truediv__(self, other):
+        """Return self / other column by column."""
         return _lifting.truediv(self, other)
     
     def __floordiv__(self, other):
+        """Return self // other column by column."""
         return _lifting.floordiv(self, other)
     
     def __mod__(self, other):
+        """Return self % other column by column."""
         return _lifting.mod(self, other)
     
     def __pow__(self, other):
+        """Return self ** other column by column."""
         return _lifting.pow(self, other)
 
     def __radd__(self, other):
+        """Return other + self column by column."""
         return _lifting.radd(self, other)
 
     def __rmul__(self, other):
+        """Return other * self column by column."""
         return _lifting.rmul(self, other)
 
     def __rsub__(self, other):
+        """Return other - self column by column."""
         return _lifting.rsub(self, other)
 
     def __rtruediv__(self, other):
+        """Return other / self column by column."""
         return _lifting.rtruediv(self, other)
 
     def __rfloordiv__(self, other):
+        """Return other // self column by column."""
         return _lifting.rfloordiv(self, other)
 
     def __rmod__(self, other):
+        """Return other % self column by column."""
         return _lifting.rmod(self, other)
 
     def __rpow__(self, other):
+        """Return other ** self column by column."""
         return _lifting.rpow(self, other)
 
     def bit_lshift(self, other):
+        """Return a new Table shifting each integer column left by other bits."""
         return _lifting.bit_lshift(self, other)
 
     def bit_rshift(self, other):
+        """Return a new Table shifting each integer column right by other bits."""
         return _lifting.bit_rshift(self, other)
 
     def inner_join(self, other, left_on, right_on, expect_left_unique=False, expect_right_unique=True):
-        """
-        Inner join two Tables on specified key columns.
-        Only returns rows where keys match in both tables.
+        """Return matching row pairs only.
 
-        External Vectors (including copies) only match rows. Only actual
-        same-named key columns with a unique pairing share an output column.
+        Parameters
+        ----------
+        other : Table
+            Right side of the join.
+        left_on, right_on : str, Vector or sequence
+            Corresponding names or aligned keys. Keys containing None never match.
+        expect_left_unique, expect_right_unique : bool
+            Reject repeated non-null keys on the indicated side. Only the right
+            side must be unique by default.
 
-        Args:
-            other: Table to join with
-            left_on: Column name(s) or Vector(s) aligned to left rows
-            right_on: Column name(s) or Vector(s) aligned to right rows
-            expect_left_unique: If True, raises if any left key appears more than once
-            expect_right_unique: If True, raises if any right key appears more than once (default True)
-
-        Returns:
-            Table with joined results
+        Returns
+        -------
+        Table
+            A new table. Uniquely paired, same-named key columns share one
+            output column. External Vectors participate only in matching.
         """
         return _joins.inner_join(
             self,
@@ -492,22 +560,23 @@ class Table(Vector):
         )
 
     def left_join(self, other, left_on, right_on, expect_left_unique=False, expect_right_unique=True):
-        """
-        Left join two Tables on specified key columns.
-        Returns all rows from left table, with matching rows from right (or None for no match).
+        """Keep all left rows, filling unmatched right cells with None.
 
-        External Vectors (including copies) only match rows. Only actual
-        same-named key columns with a unique pairing share an output column.
+        Parameters
+        ----------
+        other : Table
+            Right side of the join.
+        left_on, right_on : str, Vector or sequence
+            Corresponding names or aligned keys. Keys containing None never match.
+        expect_left_unique, expect_right_unique : bool
+            Reject repeated non-null keys on the indicated side. Only the right
+            side must be unique by default.
 
-        Args:
-            other: Table to join with
-            left_on: Column name(s) or Vector(s) aligned to left rows
-            right_on: Column name(s) or Vector(s) aligned to right rows
-            expect_left_unique: If True, raises if any left key appears more than once
-            expect_right_unique: If True, raises if any right key appears more than once (default True)
-
-        Returns:
-            Table with joined results
+        Returns
+        -------
+        Table
+            A new table. Uniquely paired, same-named key columns share one
+            output column. External Vectors participate only in matching.
         """
         return _joins.left_join(
             self,
@@ -519,25 +588,23 @@ class Table(Vector):
         )
 
     def full_join(self, other, left_on, right_on, expect_left_unique=False, expect_right_unique=False):
-        """
-        Full outer join of two Tables. Includes:
-            - All rows from left table
-            - All rows from right table
-            - Matching rows combined
-            - None where no match exists
+        """Keep matches and unmatched rows from both sides, padding with None.
 
-        External Vectors (including copies) only match rows. Only actual
-        same-named key columns with a unique pairing share an output column.
+        Parameters
+        ----------
+        other : Table
+            Right side of the join.
+        left_on, right_on : str, Vector or sequence
+            Corresponding names or aligned keys. Keys containing None never match.
+        expect_left_unique, expect_right_unique : bool
+            Reject repeated non-null keys on the indicated side. Both default
+            to False.
 
-        Args:
-            other: Table to join with
-            left_on: Column name(s) or Vector(s) aligned to left rows
-            right_on: Column name(s) or Vector(s) aligned to right rows
-            expect_left_unique: If True, raises if any left key appears more than once
-            expect_right_unique: If True, raises if any right key appears more than once (default False)
-
-        Returns:
-            Table with joined results
+        Returns
+        -------
+        Table
+            A new table. Uniquely paired, same-named key columns share one
+            output column. External Vectors participate only in matching.
         """
         return _joins.full_join(
             self,
@@ -549,47 +616,32 @@ class Table(Vector):
         )
 
     def aggregate(self, groupby=None, aggregations=None):
-        """
-        Group rows by partition key(s) and compute aggregations.
+        """Return one row per group in first-appearance order.
 
-        Args:
-            groupby: Vector, str, or list of these -- column(s) to group by.
-                     If None, the entire table is treated as one group.
-            aggregations: dict of {output_name: func}
-                - Bound method of a Vector (e.g. t.sales.sum): slices the source
-                  column per group and calls that method on the slice -> 1 column.
-                - Bound method of a block selection (e.g. t['a', 'b'].first):
-                  fans out to one column per selected column, each named by
-                  raw-prepending output_name to that column's own name
-                  (e.g. output_name 'latest_' -> 'latest_a', 'latest_b').
-                - Callable: receives the group as a Table, must return a scalar.
+        Parameters
+        ----------
+        groupby : str, Vector or list, optional
+            Column names or aligned keys. Omit to reduce the whole table.
+        aggregations : dict
+            Map output names to bound methods such as t.x.sum or callables
+            taking a group Table. Pass the method without calling it.
+            A bound block reduction prefixes each column name with the output key.
 
-            For an ordered/correlated pick (e.g. each deal's most-recent event),
-            pre-sort the table and use positional first/last -- a stable global
-            sort carries into every group. Bind the block to the SORTED table:
-                ts = t.sort_by('date')
-                ts.aggregate('deal_id', {'latest_': ts['date', 'valuation'].last})
+        Raises
+        ------
+        SerifTypeError
+            If a calculation returns a Vector instead of a scalar cell.
 
-            aggregate() is flat-only: every produced cell must be a scalar. An
-            aggregation that returns a Vector (a lambda returning a column, or a
-            collection method like .unique()) raises SerifTypeError.
+        Examples
+        --------
+        >>> from serif import Table
+        >>> t = Table({"team": ["A", "B", "A"], "x": [3, 4, 5]})
+        >>> list(t.aggregate("team", {"total": t.x.sum}).total)
+        [8, 4]
 
-        Returns:
-            Table with one row per unique group, preserving first-appearance order.
-            If groupby is None, returns a single-row Table.
-
-        Examples:
-            t.aggregate(t.region, {"total": t.sales.sum, "avg": t.price.mean})
-            t.aggregate(groupby=t.region, aggregations={"total": t.sales.sum})
-            # most-recent event block per deal. Sort first, then bind the block
-            # to the SORTED table -- the source columns must be the same table
-            # aggregate() groups, or row order won't line up:
-            ts = t.sort_by('date')
-            ts.aggregate(
-                groupby='deal_id',
-                aggregations={'latest_': ts['date', 'valuation', 'source'].last},
-            )
-            t.aggregate(aggregations={"grand_total": t.sales.sum})  # whole table
+        For ordered picks, sort first and bind the reduction to the sorted table.
+        For example, s.aggregate("team", {"last_": s["day", "x"].last})
+        returns last_day and last_x. Use window() to keep every input row.
         """
         return _aggregation.aggregate(
             self,
@@ -598,30 +650,27 @@ class Table(Vector):
         )
 
     def window(self, groupby, aggregations=None):
-        """
-        Compute window functions over partitions, returning the same number of rows.
+        """Repeat each group's result on its input rows in source order.
 
-        Like aggregate(), but the aggregated value is broadcast back to every row
-        in the group instead of collapsing to one row per group.
+        Parameters
+        ----------
+        groupby : str, Vector or list
+            Column names or aligned partition keys.
+        aggregations : dict
+            Map output names to bound Vector methods or scalar functions of
+            a group Table. Multi-column block reductions are unsupported.
 
-        Args:
-            groupby: Vector, str, or list -- column(s) to partition by
-            aggregations: dict of {output_name: func}
-                - Bound method of a Vector (e.g. t.sales.sum): slices the source
-                  column per group and calls that method on the slice
-                - Callable: receives the group as a Table, must return a scalar
+        Returns
+        -------
+        Table
+            Group keys and result columns. Each row gets the full group result.
 
-        Returns:
-            Table with the same number of rows as input
-
-        Examples:
-            t.window(
-                groupby=t.region,
-                aggregations={
-                    "region_total": t.sales.sum,
-                    "region_avg":   t.price.mean,
-                }
-            )
+        Examples
+        --------
+        >>> from serif import Table
+        >>> t = Table({"team": ["A", "B", "A"], "x": [3, 4, 5]})
+        >>> list(t.window("team", {"total": t.x.sum}).total)
+        [8, 4, 8]
         """
         return _window.window(
             self,
@@ -654,11 +703,11 @@ class Table(Vector):
 
         Examples
         --------
-        >>> t.sort_by(t.name)  # ascending
-        >>> t.sort_by(t.name, reverse=True)  # descending
-        >>> t.sort_by([t.name, t.age], reverse=[False, True])  # mixed
-        >>> t.sort_by((t.name, t.age), reverse=True)  # both descending
-        >>> t.sort_by(t.score, na_last=False)  # None values first
+        >>> from serif import Table
+        >>> t = Table({"team": ["A", "B", "A"], "score": [1, 2, 3]})
+        >>> ranked = t.sort_by(["team", "score"], reverse=[False, True])
+        >>> list(ranked.score)
+        [3, 1, 2]
         """
         return _sort.sort_by(self, by, reverse=reverse, na_last=na_last)
 

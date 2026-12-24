@@ -10,11 +10,11 @@ from .element_api import _elementwise_property
 
 class _Real(Vector):
     def mean(self):
-        """Alias for the canonical ``stats.mean()`` reduction."""
+        """Return the arithmetic mean of known values, or None if empty."""
         return self.stats.mean()
 
     def std(self):
-        """Alias for the canonical sample ``stats.stdev()`` reduction."""
+        """Return sample standard deviation. Equivalent to stats.stdev()."""
         return self.stats.stdev()
 
     @property

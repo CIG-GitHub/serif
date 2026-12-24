@@ -116,18 +116,22 @@ class MathAccessor:
         return _apply_pointwise(self._vector, 'log', float, args)
 
     def comb(self, k):
+        """Count unordered selections of k items from each known integer."""
         return _apply_pointwise(self._vector, 'comb', int, (k,))
 
     def perm(self, k=None):
         # Scalar None is math.perm's documented default. A None inside a
         # Vector k remains a data null and propagates through that lane.
+        """Count ordered selections of k items, defaulting to all items."""
         args = () if k is None else (k,)
         return _apply_pointwise(self._vector, 'perm', int, args)
 
     def copysign(self, sign):
+        """Return each magnitude with the sign of the corresponding sign operand."""
         return _apply_pointwise(self._vector, 'copysign', float, (sign,))
 
     def fmod(self, divisor):
+        """Return floating-point remainders with the sign of the dividend."""
         return _apply_pointwise(self._vector, 'fmod', float, (divisor,))
 
     def isclose(
@@ -137,6 +141,7 @@ class MathAccessor:
         rel_tol=1e-09,
         abs_tol=0.0,
     ):
+        """Compare values using relative and absolute tolerances, preserving None."""
         return _apply_pointwise(
             self._vector,
             'isclose',
@@ -146,18 +151,23 @@ class MathAccessor:
         )
 
     def ldexp(self, exponent):
+        """Multiply each value by two raised to the corresponding integer exponent."""
         return _apply_pointwise(self._vector, 'ldexp', float, (exponent,))
 
     def nextafter(self, target):
+        """Return the next representable float toward target for each value."""
         return _apply_pointwise(self._vector, 'nextafter', float, (target,))
 
     def remainder(self, divisor):
+        """Return IEEE remainders using the nearest integer quotient per position."""
         return _apply_pointwise(self._vector, 'remainder', float, (divisor,))
 
     def pow(self, exponent):
+        """Raise each known value to exponent using floating-point math."""
         return _apply_pointwise(self._vector, 'pow', float, (exponent,))
 
     def atan2(self, x):
+        """Return angles in radians for (y, x), taking y from this Vector."""
         return _apply_pointwise(self._vector, 'atan2', float, (x,))
 
     def fsum(self):

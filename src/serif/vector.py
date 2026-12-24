@@ -43,7 +43,31 @@ __all__ = ["Vector"]
 
 
 class Vector():
-    """ Iterable vector with optional type safety """
+    """A sequence of Python values with optional type and nullability constraints.
+
+    Parameters
+    ----------
+    initial : iterable, optional
+        Values in position order. Equal-length Vector columns can build a Table.
+    dtype : type or Schema, optional
+        Infer from the values when omitted. Use Schema(int, True) to allow
+        missing integers explicitly.
+    name : str, optional
+        Column label when used in a Table.
+
+    Use v.schema() to inspect the inferred type and dir(v) to discover
+    type-specific operations such as v.math.sqrt() or v.upper().
+    Read a scalar with v[i], select with v[mask], or concatenate with v << w.
+
+    Examples
+    --------
+    >>> from serif import Vector
+    >>> v = Vector([2, None, 5])
+    >>> list(v[v > 2])
+    [5]
+    >>> (len(v), v.count(), v.sum())
+    (3, 2, 7)
+    """
     _dtype = None  # Schema instance (private)
     _storage = None
     _name = None
@@ -56,7 +80,7 @@ class Vector():
     _owner = None
     
     def schema(self):
-        """Get the Schema (kind, nullable) of this vector."""
+        """Return the Schema or None if untyped. Inspect table columns individually."""
         return self._dtype
 
     def _column_type(self):
@@ -68,6 +92,7 @@ class Vector():
 
 
     def __new__(cls, initial=(), dtype=None, name=None, **kwargs):
+        """Choose the concrete Vector type or construct a Table from columns."""
         return _construction.new(
             cls,
             initial=initial,
@@ -79,6 +104,7 @@ class Vector():
 
 
     def __init__(self, initial=(), dtype=None, name=None, **kwargs):
+        """Initialize values, optional schema and name. See Vector for examples."""
         return _construction.initialize(
             self,
             initial=initial,
@@ -134,6 +160,7 @@ class Vector():
 
     @property
     def shape(self):
+        """Return the one-dimensional shape (length,), including (0,) when empty."""
         return (len(self),)
 
     @property
@@ -183,7 +210,11 @@ class Vector():
         return _mutation.is_frozen(self)
 
     def copy(self, new_values=None, name=...):
-        """Create an independent Vector shell, sharing immutable storage when possible."""
+        """Return an independent copy, retaining the name unless overridden.
+
+        Pass name=None to clear the label. With new_values omitted, the copy
+        can share storage until an edit. A frozen source gives a mutable copy.
+        """
         return _construction.copy(
             self,
             new_values=new_values,
@@ -206,13 +237,10 @@ class Vector():
 
 
     def alias(self, new_name):
-        """
-        Set this vector's name and return self, for chaining.
+        """Rename this Vector or Table in place and return it for chaining.
 
-        The chainable counterpart to the `.vector_name` setter — use it inside
-        expressions, e.g. `(a * 2).alias('twice_a')` or
-        `Table([v.alias('x'), ...])`. Works whether or not the vector is
-        already named (it just sets the name).
+        Use v.copy().alias("x") to preserve the original name. Read-only
+        columns and frozen objects reject renaming.
         """
         _mutation.require_mutable_metadata(self)
         if new_name == self._name:
@@ -222,57 +250,53 @@ class Vector():
         return self
 
     def __repr__(self):
+        """Return a preview of values, length and type."""
         return(_printr(self))
 
     def cast(self, target_type):
-        """
-        Convert each element to target_type, recursively if the element is a Vector.
-        Preserves None values and infers nullable dtype.
-        """
+        """Return a new Vector converting known values to target_type and preserving None."""
         return _transforms.cast(self, target_type)
 
 
     def fillna(self, value):
+        """Return a new Vector replacing each None with value.
+
+        Use coalesce() for position-specific replacements from another Vector.
+
+        Examples
+        --------
+        >>> from serif import Vector
+        >>> list(Vector([2, None]).fillna(0))
+        [2, 0]
+        """
         return _transforms.fillna(self, value)
 
 
     def coalesce(self, *others):
-        """Take the first non-None value from corresponding Vector positions."""
+        """Return the first known value per position across equal-length Vectors."""
         return _coalesce.coalesce(self, *others)
 
 
     def dropna(self):
-        """
-        Remove None values from the vector.
-        
-        Returns
-        -------
-        Vector
-            New vector with Nones removed
-        
+        """Return a new Vector containing only known values in input order.
+
         Examples
         --------
-        >>> v = Vector([1, None, 3, None, 5])
-        >>> v.dropna()
-        Vector([1, 3, 5])
+        >>> from serif import Vector
+        >>> list(Vector([1, None, 3]).dropna())
+        [1, 3]
         """
         return _transforms.dropna(self)
 
 
     def is_na(self):
-        """
-        Return boolean mask of None values.
-        
-        Returns
-        -------
-        Vector
-            Boolean vector, True where value is None
-        
+        """Return a Boolean Vector marking positions containing None.
+
         Examples
         --------
-        >>> v = Vector([1, None, 3])
-        >>> v.is_na()
-        Vector([False, True, False])
+        >>> from serif import Vector
+        >>> list(Vector([1, None, 3]).is_na())
+        [False, True, False]
         """
         return _transforms.is_na(self)
 
@@ -293,40 +317,25 @@ class Vector():
 
 
     def is_type(self, types):
-        """
-        Boolean mask: True where each element is an instance of the given
-        type(s). Uses isinstance semantics — subclasses count (e.g. a bool
-        element matches int).
-        
-        Parameters
-        ----------
-        types : type or tuple of types
-            Type or tuple of types to check against (use type(None) for NoneType)
-        
-        Returns
-        -------
-        Vector
-            Boolean vector, True where element matches type(s)
-        
+        """Test each value with isinstance, including None.
+
+        Pass a type or tuple of types. Use type(None) to match missing values.
+
         Examples
         --------
-        >>> v = Vector([1, "hello", 3.14, None])
-        >>> v.is_type(int)
-        Vector([True, False, False, False])
-        >>> v.is_type((int, float))
-        Vector([True, False, True, False])
-        >>> v.is_type(type(None))
-        Vector([False, False, False, True])
+        >>> from serif import Vector
+        >>> list(Vector([1, None, 3]).is_type((int, float)))
+        [True, False, True]
         """
         return _transforms.is_type(self, types)
 
 
     def __iter__(self):
-        """ iterate over the underlying tuple """
+        """Yield Python values in position order, including None."""
         return iter(self._storage)
 
     def __len__(self):
-        """ length of the underlying tuple """
+        """Count positions including None. Use count() for known values."""
         return len(self._storage)
 
     def __getitem__(self, key):
@@ -352,98 +361,123 @@ class Vector():
         return _operators.elementwise_compare(self, other, op)
 
     def __eq__(self, other):
+        """Compare self == other elementwise. Missing inputs yield None."""
         return _operators.eq(self, other)
 
     def __ge__(self, other):
+        """Compare self >= other elementwise. Missing inputs yield None."""
         return _operators.ge(self, other)
 
     def __gt__(self, other):
+        """Compare self > other elementwise. Missing inputs yield None."""
         return _operators.gt(self, other)
 
     def __le__(self, other):
+        """Compare self <= other elementwise. Missing inputs yield None."""
         return _operators.le(self, other)
 
     def __lt__(self, other):
+        """Compare self < other elementwise. Missing inputs yield None."""
         return _operators.lt(self, other)
 
     def __ne__(self, other):
+        """Compare self != other elementwise. Missing inputs yield None."""
         return _operators.ne(self, other)
 
     def __and__(self, other):
+        """Return self & other element by element."""
         return _operators.bit_and(self, other)
 
     def __or__(self, other):
+        """Return self | other element by element."""
         return _operators.bit_or(self, other)
 
     def __xor__(self, other):
+        """Return self ^ other element by element."""
         return _operators.bit_xor(self, other)
 
     def __rand__(self, other):
+        """Return other & self element by element."""
         return self.__and__(other)
 
     def __ror__(self, other):
+        """Return other | self element by element."""
         return self.__or__(other)
 
     def __rxor__(self, other):
+        """Return other ^ self element by element."""
         return self.__xor__(other)
 
     def __add__(self, other):
+        """Return self + other element by element."""
         return _operators.add(self, other)
 
     def __mul__(self, other):
+        """Return self * other element by element."""
         return _operators.mul(self, other)
 
     def __sub__(self, other):
+        """Return self - other element by element."""
         return _operators.sub(self, other)
 
     def __neg__(self):
+        """Return -self element by element."""
         return _operators.neg(self)
 
     def __pos__(self):
+        """Return +self element by element."""
         return _operators.pos(self)
 
     def __abs__(self):
+        """Return abs(self) element by element."""
         return _operators.abs(self)
 
     def __invert__(self):
+        """Return ~self element by element."""
         return _operators.invert(self)
 
     def __truediv__(self, other):
+        """Return self / other element by element."""
         return _operators.truediv(self, other)
 
     def __floordiv__(self, other):
+        """Return self // other element by element."""
         return _operators.floordiv(self, other)
 
     def __mod__(self, other):
+        """Return self % other element by element."""
         return _operators.mod(self, other)
 
     def __pow__(self, other):
+        """Return self ** other element by element."""
         return _operators.pow(self, other)
 
     def __radd__(self, other):
-        """Reverse addition: other + self.
-
-        Routed through the shared elementwise implementation so the result
-        dtype is promoted before storage is constructed.
-        """
+        """Return other + self element by element."""
         return _operators.radd(self, other)
 
     def __rmul__(self, other):
+        """Return other * self element by element."""
         return self.__mul__(other)
 
     def __rsub__(self, other):
+        """Return other - self element by element."""
         return _operators.rsub(self, other)
 
     def __rtruediv__(self, other):
+        """Return other / self element by element."""
         return _operators.rtruediv(self, other)
 
     def __rfloordiv__(self, other):
+        """Return other // self element by element."""
         return _operators.rfloordiv(self, other)
 
     def __rmod__(self, other):
+        """Return other % self element by element."""
         return _operators.rmod(self, other)
 
     def __rpow__(self, other):
+        """Return other ** self element by element."""
         return _operators.rpow(self, other)
 
 
@@ -486,15 +520,24 @@ class Vector():
         return
 
     def ndims(self):
+        """Return 1 for a Vector and 2 for a Table."""
         return self._ndims
 
     """
     Recursive Vector Operations
     """
     def max(self):
+        """Return the maximum of known values, or None if there are none.
+
+        A Table returns a Vector with one result per column.
+        """
         return _reductions.max(self)
 
     def min(self):
+        """Return the minimum of known values, or None if there are none.
+
+        A Table returns a Vector with one result per column.
+        """
         return _reductions.min(self)
 
     def first(self):
@@ -509,15 +552,14 @@ class Vector():
         return _reductions.first(self)
 
     def last(self):
-        """
-        Last element by position (mirror of first()). Returns None if empty.
-        """
+        """Return the final value per column, including None. Empty inputs give None."""
         return _reductions.last(self)
 
     def sum(self):
-        """Sum known values. Float rounding may vary by backend.
+        """Sum known numbers, returning zero for an empty sum.
 
-        Use v.math.fsum() for Python's high-accuracy float summation.
+        A Table returns a Vector of column sums. Floating-point rounding can
+        vary by backend. Use v.math.fsum() for high-accuracy summation.
         """
         return _reductions.sum(self)
 
@@ -557,15 +599,26 @@ class Vector():
         return _reductions.any(self, warn_on_empty=warn_on_empty)
 
     def mean(self):
+        """Return the arithmetic mean of known values, or None if there are none.
+
+        A Table returns a Vector with one result per column.
+        """
         return _reductions.mean(self)
 
     def stdev(self, population=False):
+        """Return the sample standard deviation of known values.
+
+        Use population=True for the population formula. Fewer than two known
+        values give None. A Table returns a Vector of column results.
+        """
         return _reductions.stdev(self, population=population)
 
     def count(self):
+        """Count known values. A Table returns one count per column as a Vector."""
         return _reductions.count(self)
 
     def unique(self):
+        """Return the first occurrence of each distinct value in input order."""
         return _transforms.unique(self)
 
 
@@ -601,15 +654,7 @@ class Vector():
 
 
     def __matmul__(self, other):
-        """
-        Universal Matrix Multiplication / Dot Product.
-        Logic is centralized here to keep Table lightweight.
-        
-        Implements:
-        1. Vector @ Vector -> Scalar (Dot Product)
-        2. Matrix @ Vector -> Vector (Linear Combination)
-        3. Matrix @ Matrix -> Matrix (Recursive columns)
-        """
+        """Return the dot product of two Vectors or a matrix product with a Table."""
         other = self._check_duplicate(other)
         
         # === CASE 1: SELF IS MATRIX (2D) ===
@@ -661,6 +706,7 @@ class Vector():
         return sum(x*y for x, y in zip(self._storage, other._storage, strict=True))
 
     def __rmatmul__(self, other):
+        """Evaluate other @ self with the operands in their original order."""
         other = self._check_duplicate(other)
         if len(self.shape) > 1:
             return Vector(tuple(x @ other for x in self.cols()))
@@ -683,8 +729,7 @@ class Vector():
 
 
     def __lshift__(self, other):
-        """ The << operator behavior has been overridden to attempt to concatenate (append) the new array to the end of the first
-        """
+        """Return a new Vector with other appended. Use bit_lshift() to shift bits."""
         if self._dtype is not None and self._dtype.kind in (bool, int) and isinstance(other, int):
             warnings.warn("The behavior of >> and << have been overridden for concatenation. Use .bit_lshift()/.bit_rshift() to shift bits.")
 
@@ -754,15 +799,12 @@ class Vector():
 
 
     def __rshift__(self, other):
-        """ The >> operator behavior has been overridden to add the column(s) of other to self
-        """
+        """Combine columns into a new Table. Use bit_rshift() to shift bits."""
         from ._table import columns as _table_columns
         return _table_columns.compose_vector(self, other)
 
     def __rlshift__(self, other):
-        """ The << operator behavior has been overridden to attempt to concatenate (append)
-        Handles: other << self (where other is not a Vector)
-        """
+        """Concatenate other before this Vector."""
         # Convert other to Vector and concatenate with self
         if isinstance(other, Iterable) and not isinstance(other, (str, bytes, bytearray)):
             return Vector(chain(other, self._storage))
@@ -770,10 +812,7 @@ class Vector():
         return Vector(chain((other,), self._storage))
 
     def __rrshift__(self, other):
-        """ The >> operator behavior has been overridden to add columns
-        Handles: other >> self (where other is not a Vector)
-        Creates a table with other as first column(s) and self as additional column(s)
-        """
+        """Build a Table with the columns of other before this Vector."""
         # Convert other to Vector and combine column-wise
         if isinstance(other, Iterable) and not isinstance(other, (str, bytes, bytearray)):
             return Vector((Vector(tuple(other)), self))
