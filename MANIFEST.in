@@ -3,3 +3,7 @@
 include rust/Cargo.toml rust/Cargo.lock
 recursive-include rust/src *.rs
 prune rust/target
+
+# Markdown inputs for tests/test_documentation.py in source distributions.
+recursive-include docs/tutorials *.md
+recursive-include docs/reference *.md
