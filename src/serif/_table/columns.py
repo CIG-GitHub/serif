@@ -275,9 +275,9 @@ def rename_columns(table, mapping):
     for key, new_name in mapping.items():
         if isinstance(key, bool):
             raise SerifTypeError(
-                "rename_columns mapping keys must be column names (str) "
-                "or indexes (int), "
-                f"not bool: {key!r}"
+                "Table.rename_columns() expected a column name or integer position.\n"
+                f"Received {key} (bool) as a mapping key.\n"
+                "Use column_names() to check the original names."
             )
         if isinstance(key, int):
             if not 0 <= key < len(copied_columns):

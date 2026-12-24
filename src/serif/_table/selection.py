@@ -2,6 +2,7 @@
 
 import warnings
 
+from .._validation import mask_mismatch
 from .._validation import reject_boolean_position
 from .._validation import selector_schema
 from .._validation import require_table_shape
@@ -132,7 +133,7 @@ def getitem(table, key):
         # Nullable masks allowed: null entries exclude the row.
         if len(table) != len(key):
             raise SerifValueError(
-                f"Boolean mask length mismatch: {len(table)} != {len(key)}"
+                mask_mismatch("Table indexing", len(table), len(key))
             )
         if table._batch_edit is not None:
             # batch() scope: column buffers are private and mutate in
@@ -146,7 +147,7 @@ def getitem(table, key):
     if isinstance(key, list) and _is_boolean_mask(key):
         if len(table) != len(key):
             raise SerifValueError(
-                f"Boolean mask length mismatch: {len(table)} != {len(key)}"
+                mask_mismatch("Table indexing", len(table), len(key))
             )
         if table._batch_edit is not None:
             Table = _table_class()

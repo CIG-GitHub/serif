@@ -57,8 +57,14 @@ def read_csv(file, *, delimiter=',', has_header=True, encoding='utf-8-sig', infe
     >>> with open("data.csv") as f:
     ...     t = read_csv(f)
     """
-    require_bool(has_header, "has_header")
-    require_bool(infer, "infer")
+    require_bool(
+        has_header, "has_header", "read_csv()",
+        "Use True for a header row or False for data in the first row.",
+    )
+    require_bool(
+        infer, "infer", "read_csv()",
+        "Use True to infer types or False to keep fields as text.",
+    )
     if isinstance(file, (str, os.PathLike)):
         with open(file, 'r', encoding=encoding, newline='') as f:
             return _read_csv_from_file(f, delimiter, has_header, infer)

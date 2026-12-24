@@ -101,7 +101,7 @@ def test_constant_resolves_dtype_and_nullability_before_aggregation():
         ),
         (
             lambda table: table.constant('one', dtype=int),
-            "Incompatible value 'one' for column<int>",
+            r"column<int>\.\nReceived str",
         ),
         (
             lambda table: table.constant(1, nullable='sometimes'),

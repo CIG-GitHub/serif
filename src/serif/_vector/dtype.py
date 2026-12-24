@@ -234,5 +234,7 @@ def validate_scalar(value: Any, dtype: Schema) -> Any:
             pass
 
     raise SerifTypeError(
-        f"Incompatible value {value!r} for column<{dtype.kind.__name__}>"
+        f"Vector storage expected a value compatible with column<{dtype.kind.__name__}>.\n"
+        f"Received {vtype.__name__}.\n"
+        "Check the column schema before supplying values."
     )

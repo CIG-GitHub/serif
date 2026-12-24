@@ -3,6 +3,7 @@
 import warnings
 
 from .._execution import DECLINED
+from .._validation import mask_mismatch
 from .._validation import reject_boolean_position
 from .._validation import selector_schema
 from ..errors import SerifIndexError
@@ -94,14 +95,14 @@ def getitem(vector, key):
         # A nullable-mask null excludes the row (SQL WHERE semantics).
         if len(vector) != len(key):
             raise SerifValueError(
-                f"Boolean mask length mismatch: {len(vector)} != {len(key)}"
+                mask_mismatch("Vector indexing", len(vector), len(key))
             )
         return _filtered(vector, key._storage, key)
 
     if isinstance(key, list) and {type(element) for element in key} == {bool}:
         if len(vector) != len(key):
             raise SerifValueError(
-                f"Boolean mask length mismatch: {len(vector)} != {len(key)}"
+                mask_mismatch("Vector indexing", len(vector), len(key))
             )
         return _filtered(vector, key)
 

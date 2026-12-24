@@ -124,14 +124,14 @@ class TestVectorCreationWithDtype:
     def test_incompatible_value_raises_for_explicit_dtype(self):
         with pytest.raises(
             TypeError,
-            match=r"Incompatible value '3' for column<int>",
+            match=r"column<int>\.\nReceived str",
         ):
             Vector([1, 2, '3', 4, 5], dtype=int)
 
     def test_incompatible_value_raises_for_explicit_dtype_generator(self):
         with pytest.raises(
             TypeError,
-            match=r"Incompatible value '3' for column<int>",
+            match=r"column<int>\.\nReceived str",
         ):
             Vector((value for value in [1, 2, '3']), dtype=int)
 

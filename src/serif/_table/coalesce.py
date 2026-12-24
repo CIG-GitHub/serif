@@ -16,7 +16,9 @@ def coalesce(table, *others):
     Table = _table_class()
     if not others:
         raise SerifValueError(
-            "Table.coalesce() requires at least one fallback Table"
+            "Table.coalesce() expected at least one fallback Table.\n"
+            "Received no arguments.\n"
+            "Pass a Table of the same shape to supply missing values."
         )
 
     for position, other in enumerate(others, start=1):
@@ -28,13 +30,15 @@ def coalesce(table, *others):
                 else type(other).__name__
             )
             raise SerifTypeError(
-                "Table.coalesce() expects only Table arguments; "
-                f"argument {position} is {argument_type}"
+                "Table.coalesce() expected only Table arguments.\n"
+                f"Received an invalid fallback (argument {position} is {argument_type}).\n"
+                "Pass a Table aligned by position."
             )
         if other.shape != table.shape:
             raise SerifValueError(
-                "Table.coalesce() shape mismatch at argument "
-                f"{position}: {table.shape} != {other.shape}"
+                f"Table.coalesce() expected fallback shape {table.shape}.\n"
+                f"Received a shape mismatch at argument {position} with shape {other.shape}.\n"
+                "Align the fallback with the original Table by position."
             )
 
     primary_columns = tuple(iter_columns(table))

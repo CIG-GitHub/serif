@@ -8,7 +8,7 @@ from datetime import date
 from datetime import datetime
 
 from .._execution import DECLINED
-from .._validation import require_bool
+from .._validation import DIRECTION_HINT, MISSING_HINT, require_bool
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
 from . import dispatch as _dispatch
@@ -346,8 +346,8 @@ def unique(vector):
 
 
 def sort_by(vector, reverse=False, na_last=True):
-    require_bool(reverse, "reverse")
-    require_bool(na_last, "na_last")
+    require_bool(reverse, "reverse", "Vector.sort_by()", DIRECTION_HINT)
+    require_bool(na_last, "na_last", "Vector.sort_by()", MISSING_HINT)
     storage = vector._storage
     count = len(storage)
 
