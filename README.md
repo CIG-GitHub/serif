@@ -154,7 +154,7 @@ Use `read_csv("sales.csv", infer=False)` to keep every decoded field as text,
 including whitespace, empty strings and numeric spellings. CSV quotes are
 syntax in both modes. A blank record has zero fields. Short records are
 padded with `None`, so `a,` and `a` differ in text mode with two columns.
-Both modes use Python's strict CSV reader and reject extra fields.
+Both modes follow Python's strict CSV parsing rules and reject extra fields.
 Numeric inference rejects overflow to infinity and underflow to zero.
 Ordinary decimal rounding follows Python float semantics.
 

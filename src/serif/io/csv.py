@@ -6,13 +6,12 @@ import os
 import re
 from typing import TextIO
 
-from .._vector.dtype import Schema
-from .._vector.dtype import exact_numeric_promotion
-from .._vector.dtype import promote_kinds
+from .._execution import DECLINED
+from .._validation import require_bool, require_table_shape
+from .._vector.dtype import Schema, exact_numeric_promotion, promote_kinds
 from .._vector.storage import storage_from_known_iterable
-from .._validation import require_bool
-from .._validation import require_table_shape
 from ..errors import SerifValueError
+from . import _csv_rust
 
 
 def read_csv(file, *, delimiter=',', has_header=True, encoding='utf-8-sig', infer=True):
@@ -67,25 +66,29 @@ def read_csv(file, *, delimiter=',', has_header=True, encoding='utf-8-sig', infe
     )
     if isinstance(file, (str, os.PathLike)):
         with open(file, 'r', encoding=encoding, newline='') as f:
+            if (
+                infer and has_header and type(delimiter) is str
+                and delimiter == ',' and f.encoding in ('utf-8', 'utf-8-sig')
+            ):
+                result = _csv_rust.integer_file(f)
+                if result is not DECLINED:
+                    from ..table import Table
+                    from ..vector import Vector
+
+                    header, storages = result
+                    return Table._from_columns_nocopy([
+                        Vector._from_storage(storage, Schema(int, False), name=name)
+                        for name, storage in zip(header, storages, strict=True)
+                    ])
             return _read_csv_from_file(f, delimiter, has_header, infer)
     return _read_csv_from_file(file, delimiter, has_header, infer)
 
 
-def _records(file_obj, delimiter):
-    """Keep logical record numbers separate from physical line numbers."""
-    reader = csv.reader(file_obj, delimiter=delimiter, strict=True)
-    number = 0
-    while True:
-        start = reader.line_num + 1
-        number += 1
-        try:
-            row = next(reader)
-        except StopIteration:
-            return
-        except csv.Error as exc:
-            lines = _lines(start, reader.line_num)
-            raise SerifValueError(f"CSV record {number}, {lines}: {exc}") from exc
-        yield number, start, reader.line_num, row
+def _extend_columns(columns, rows):
+    """Transpose a bounded block of validated, padded rows in C."""
+    for column, cells in zip(columns, zip(*rows), strict=True):
+        column.extend(cells)
+    rows.clear()
 
 
 def _lines(start, end):
@@ -97,73 +100,58 @@ def _read_csv_from_file(file_obj: TextIO, delimiter: str, has_header: bool, infe
     from ..table import Table
     from ..vector import Vector
 
-    records = _records(file_obj, delimiter)
-    first = next(records, None)
-    if first is None:
-        return Table()
-    first_row = first[3]
+    reader = csv.reader(file_obj, delimiter=delimiter, strict=True)
+    record = end = 0
+    rows = []
+    try:
+        first = next(reader, None)
+        if first is None:
+            return Table()
+        record, end = 1, reader.line_num
+        width = len(first)
+        if has_header:
+            header = first
+        else:
+            require_table_shape(1, width)
+            header = [f"col_{i}" for i in range(width)]
+            rows.append(first)
 
-    # Determine the header from the first record, then accumulate every data
-    # cell directly into its column's raw builder.
-    if has_header:
-        header = first_row
         raw_columns = [[] for _ in header]
-        has_data = False
-    else:
-        # Generate default column names: col_0, col_1, etc.
-        header = [f"col_{i}" for i in range(len(first_row))]
-        raw_columns = [[cell] for cell in first_row]
-        has_data = True
+        for row in reader:
+            record += 1
+            if not width:
+                require_table_shape(1, width)
+            if len(row) > width:
+                raise SerifValueError(
+                    f"Row {record} has {len(row)} fields, but the header has "
+                    f"{width} columns. CSV {_lines(end + 1, reader.line_num)}."
+                )
+            end = reader.line_num
+            if len(row) < width:
+                row.extend([None] * (width - len(row)))
+            rows.append(row)
+            if len(rows) == 1024:
+                _extend_columns(raw_columns, rows)
+    except csv.Error as exc:
+        lines = _lines(end + 1, reader.line_num)
+        raise SerifValueError(f"CSV record {record + 1}, {lines}: {exc}") from exc
 
-    num_cols = len(header)
-    if has_data:
-        require_table_shape(1, num_cols)
-
-    for row_num, start, end, row in records:
-        if not num_cols:
-            require_table_shape(1, num_cols)
-        row_width = len(row)
-        if row_width > num_cols:
-            raise SerifValueError(
-                f"Row {row_num} has {row_width} fields, but the header has "
-                f"{num_cols} columns. CSV {_lines(start, end)}."
-            )
-
-        for col_idx, cell in enumerate(row):
-            raw_columns[col_idx].append(cell)
-        for col_idx in range(row_width, num_cols):
-            raw_columns[col_idx].append(None)
-        has_data = True
-
-    if not has_data and infer:
-        # Header only, no data
-        empty_columns = [Vector(name=col) for col in header]
-        return Table._from_columns_nocopy(empty_columns)
+    if rows:
+        _extend_columns(raw_columns, rows)
+    if has_header and record == 1 and infer:
+        return Table._from_columns_nocopy([Vector(name=name) for name in header])
 
     columns = []
-
-    for col_idx, raw_cells in enumerate(raw_columns):
+    for index, name in enumerate(header):
+        cells = raw_columns[index]
         if infer:
-            dtype, identifier_mode = _classify_column(raw_cells)
-            cells = _normalized_cells(
-                raw_cells, identifier_mode, dtype.kind, 2 if has_header else 1,
-                col_idx + 1, header[col_idx],
-            )
+            storage, dtype = _infer_column(cells, 2 if has_header else 1, index + 1, name)
         else:
-            dtype = Schema(str, None in raw_cells)
-            cells = raw_cells
-        storage = storage_from_known_iterable(cells, dtype.kind)
+            dtype = Schema(str, None in cells)
+            storage = storage_from_known_iterable(cells, str)
+        raw_columns[index] = None
         del cells
-        raw_columns[col_idx] = None
-        del raw_cells
-        column = Vector._from_storage(
-            storage,
-            dtype,
-            name=header[col_idx],
-        )
-        column.vector_name = header[col_idx]
-        columns.append(column)
-
+        columns.append(Vector._from_storage(storage, dtype, name=name))
     return Table._from_columns_nocopy(columns)
 
 
@@ -176,99 +164,67 @@ _NUMERIC_RE = re.compile(r'^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$', re.ASCII)
 _IDENTIFIER = object()
 
 
-def _cell_inference_mode(value: str):
-    """Return None, a scalar kind, or the leading-zero identifier sentinel."""
-    if not value or value.strip() == '':
-        return None
-
-    value = value.strip()
-    if not _NUMERIC_RE.match(value):
-        return str
-
-    digits = value.lstrip('+-')
-    if digits.isdigit():
-        if len(digits) > 1 and digits[0] == '0':
-            return _IDENTIFIER
-        return int
-
-    return float
+def _cell_kind(text):
+    """Classify one nonempty, trimmed field without converting it."""
+    digits = text[1:] if text[0] in '+-' else text
+    if digits.isascii() and digits.isdecimal():
+        return _IDENTIFIER if len(digits) > 1 and digits[0] == '0' else int
+    return float if _NUMERIC_RE.fullmatch(text) else str
 
 
-def _classify_column(raw_cells):
-    """Resolve final dtype and identifier handling without retaining conversions."""
+def _infer_column(cells, first_record, column, name):
+    packed = _csv_rust.integer_column(cells)
+    if packed is not DECLINED:
+        return packed, Schema(int, False)
+
+    # Keep the original spelling until the last possible identifier. Save
+    # classifications so conversion never needs to parse the grammar again.
+    kinds = []
     kind = None
     nullable = False
-    identifier_mode = False
-
-    for raw_cell in raw_cells:
-        mode = None if raw_cell is None else _cell_inference_mode(raw_cell)
-        if mode is None:
+    for i, raw in enumerate(cells):
+        text = raw.strip() if raw else None
+        cells[i] = text or None
+        if not text:
             nullable = True
+            kinds.append(None)
             continue
+        if kind is _IDENTIFIER:
+            continue
+        mode = _cell_kind(text)
+        kinds.append(mode)
+        if mode is _IDENTIFIER or kind is None:
+            kind = mode
+        elif mode is not kind and kind is not object:
+            kind = promote_kinds(kind, mode) or object
 
-        if mode is _IDENTIFIER:
-            identifier_mode = True
-            value_kind = str
-        else:
-            value_kind = mode
-
-        if kind is None:
-            kind = value_kind
-        elif kind is not object and value_kind is not kind:
-            promoted_kind = promote_kinds(kind, value_kind)
-            if promoted_kind is None:
-                kind = object
-            else:
-                kind = promoted_kind
-
-    if identifier_mode:
-        kind = str
-    elif kind is None:
-        kind = object
-        nullable = True
-
-    return Schema(kind, nullable), identifier_mode
+    if kind is _IDENTIFIER or kind is str:
+        return storage_from_known_iterable(cells, str), Schema(str, nullable)
+    kind = kind or object
+    values = _convert(cells, kinds, kind, first_record, column, name)
+    return storage_from_known_iterable(values, kind), Schema(kind, nullable)
 
 
-def _normalized_cells(raw_cells, identifier_mode, kind, first_record, column, name):
-    """Convert only after the whole column has been checked for identifiers."""
-    for record, raw_cell in enumerate(raw_cells, start=first_record):
-        if raw_cell is None:
-            yield None
-        elif identifier_mode:
-            yield raw_cell.strip() or None
-        else:
-            try:
-                value = _infer_type(raw_cell)
-                if kind is float and type(value) is int:
+def _convert(cells, kinds, kind, first_record, column, name):
+    for record, (text, mode) in enumerate(zip(cells, kinds, strict=True), first_record):
+        try:
+            if mode is int:
+                value = int(text)
+                if kind is float:
                     value = exact_numeric_promotion(value, float)
-            except (ValueError, OverflowError) as exc:
-                raise SerifValueError(
-                    f"CSV record {record}, column {column} ({name!r}): {exc} "
-                    "Use infer=False to keep the original text."
-                ) from exc
-            yield value
+            elif mode is float:
+                value = _parse_float(text)
+            else:
+                value = text
+        except (ValueError, OverflowError) as exc:
+            raise SerifValueError(
+                f"CSV record {record}, column {column} ({name!r}): {exc} "
+                "Use infer=False to keep the original text."
+            ) from exc
+        yield value
 
 
-def _infer_type(value: str):
-    """
-    Convert a CSV cell to int, float, None, or leave as string.
-
-    - Empty / whitespace-only cells → None
-    - Integer-looking cells → int, EXCEPT leading-zero forms ("0123"),
-      which are identifiers — converting would destroy the zeros.
-    - Decimal / exponent forms → float
-    - Everything else (including "nan"/"inf", "True", dates) → string
-    """
-    mode = _cell_inference_mode(value)
-    if mode is None:
-        return None
-
-    value = value.strip()
-    if mode is str or mode is _IDENTIFIER:
-        return value
-    if mode is int:
-        return int(value)
+def _parse_float(value):
     number = float(value)
     if not math.isfinite(number):
         raise SerifValueError("Float overflow.")
