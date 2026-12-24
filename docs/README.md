@@ -22,9 +22,17 @@
 | Join two tables | [Join types and examples](joins-aggregations.md#joins) |
 | Check whether join keys must be unique | [Cardinality expectations](joins-aggregations.md#cardinality-expectations) |
 | Calculate one total per group | [Group and summarize](joins-aggregations.md#aggregate-group-and-summarize) |
-| Keep each row and calculate a running total | [Window example](joins-aggregations.md#window-for-running-totals) |
+| Repeat a group total on each row | [Window example](reference/table.md#groups-and-windows) |
 
 ## Reference
+
+**[API reference](reference/README.md)** — signatures, results and runnable examples.
+
+[Table](reference/table.md) · [Construction and Schema](reference/construction.md) · [Vector](reference/vector.md) ·
+[Operators](reference/operators.md) · [Strings, categories and dates](reference/typed.md) ·
+[Math and statistics](reference/numeric.md) · [File functions](reference/io.md)
+
+### Detailed guides
 
 - [Indexing](indexing.md) and [naming](naming.md) cover selectors, column names and duplicates.
 - [Missing values](null-semantics.md) covers comparisons, Boolean logic and reductions.

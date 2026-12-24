@@ -151,7 +151,9 @@ result = t.aggregate(aggregations={'grand_total': t.amount.sum})
 # Returns a single-row Table
 ```
 
-### Window: Running Aggregations
+<a id="window-running-aggregations"></a>
+
+### Window results by group
 
 Returns **same row count** as input, with aggregated values broadcast back per group.
 
@@ -245,7 +247,12 @@ result = joined.aggregate(
 )
 ```
 
-### Window for Running Totals
+<a id="window-for-running-totals"></a>
+
+### Repeat the grand total on every row
+
+One partition gives every row the same total. A cumulative sum would
+change from row to row.
 
 ```python
 t = Table({
@@ -258,5 +265,5 @@ result = t.window(
     groupby=Vector([1] * len(t)),
     aggregations={'sales_total': t.sales.sum}
 )
+assert list(result.sales_total) == [1000] * 5
 ```
-
