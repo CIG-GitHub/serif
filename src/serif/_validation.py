@@ -4,9 +4,15 @@ from .errors import SerifTypeError
 from .errors import SerifValueError
 
 
-def require_bool(value, name):
+def type_mismatch(name, expected, value, *, operation=None):
+    """Describe an argument mismatch without inspecting or rendering its data."""
+    prefix = f"{operation} " if operation else ""
+    return f"{prefix}{name} must be {expected}, got {type(value).__name__}"
+
+
+def require_bool(value, name, *, operation=None):
     if type(value) is not bool:
-        raise SerifTypeError(f"{name} must be bool, got {type(value).__name__}")
+        raise SerifTypeError(type_mismatch(name, "bool", value, operation=operation))
     return value
 
 

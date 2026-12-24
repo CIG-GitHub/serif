@@ -183,3 +183,34 @@ modules = (serif.table, serif.vector, serif.display)
 results = [doctest.testmod(module) for module in modules]
 assert not any(result.failed for result in results)
 ```
+
+## Writing error messages
+
+Start with the public operation the caller requested. Identify the argument
+or selector, state the requirement, and report what Serif received. Include
+the smallest useful piece of context, such as the zero-based position of a
+bad flag, both lengths in a mismatch, or which side of a join failed.
+
+For example, sorting two columns with `reverse=[True, 1]` should report
+
+```text
+Table.sort_by() reverse[1] must be bool, got int
+```
+
+- Use `type_mismatch` in `_validation.py` for argument type errors. Pass
+  the original object so the helper can name its type without calling
+  `repr`, consuming an iterator or materializing a deferred table.
+  For strict boolean flags, use `require_bool` with the operation name.
+- For invalid values, quote a short, safe option when it identifies the
+  problem. For user data prefer a type, position, shape or count. Avoid
+  dumping cell contents, whole collections or backend internals.
+- Add a concrete next step only when the remedy follows from the failure.
+  For a repeated assignment target, “Select each destination only once per
+  statement” explains the rule. For an integer passed as a boolean, guessing
+  whether the user meant `True` or `False` would be misleading.
+- Preserve the [exception class](exceptions.md), validation order and
+  failure conditions. Keep existing diagnostic details when adding context.
+  Never coerce inputs to make a suggested fix work.
+- Exercise the public call in pytest. Check the exception class and the
+  meaningful details separately so punctuation can evolve. Include nearby
+  valid inputs and check that reporting the error cannot mask the failure.
