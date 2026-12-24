@@ -18,9 +18,12 @@ mod int_math;
 mod int_sum;
 mod join;
 mod sort;
+mod strings;
 
 #[pymodule]
 fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(strings::string_boundary, m)?)?;
+    m.add_function(wrap_pyfunction!(strings::string_split, m)?)?;
     m.add_function(wrap_pyfunction!(construction::pack_int64, m)?)?;
     m.add_function(wrap_pyfunction!(construction::pack_float64, m)?)?;
     m.add_function(wrap_pyfunction!(int_math::int_binary, m)?)?;
