@@ -38,7 +38,7 @@ from .errors import SerifEmptyReductionWarning
 from .io import read_csv, read_parquet, write_parquet
 from .display import set_repr_rows
 
-__version__ = "0.3.2"
+__version__ = "0.4.0"
 __all__ = [
     "Vector",
     "Table",

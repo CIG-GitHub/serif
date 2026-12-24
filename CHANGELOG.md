@@ -1,6 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 – 2026-12-24
+
+Serif now catches ambiguous column references, conflicting edits and
+lossy numeric conversions earlier. This release also speeds up filtering,
+joins and reductions and adds a [public API reference](docs/reference/README.md).
+
+When upgrading from 0.3.2, check code that selects columns by alias,
+passes integers as flags or mixes large integers with floats. The
+breaking changes below include migration examples.
 
 ### Breaking Changes
 
@@ -51,6 +59,25 @@
   supplies the matching key. Full joins no longer lose right-only keys
   or fill a left column with values from an external right vector.
   Shared keys retain declared object schemas even when no rows match.
+
+### Performance and internals
+
+- Optional Rust kernels accelerate filtering, joins, numeric reductions
+  and grouped aggregations. Joins can reuse unchanged columns.
+- Deferred tables share caching and snapshot logic. Row access decodes
+  values on demand, and `aggregate()` and `window()` share a reduction
+  planner.
+
+### Documentation and diagnostics
+
+- A [coffee sales tutorial](docs/tutorials/coffee-sales.md) walks through
+  reading CSV, identifying missing values and comparing grouped totals.
+- Expanded interactive help covers Table, Vector, Schema and typed
+  operations. Tests run examples from the README, tutorial, reference
+  and docstrings.
+- Errors for common mistakes now explain the expected input, what Serif
+  received and how to correct it. For example, sort errors distinguish
+  an invalid `reverse` argument from a bad flag for one sort key.
 
 ## 0.3.2 – 2026-12-15
 
