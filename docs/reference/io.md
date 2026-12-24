@@ -10,6 +10,18 @@ when the first record is data. Inference trims fields, treats blanks as
 whitespace and empty strings. Quoting is CSV syntax in either mode.
 Short records get `None` padding. Extra fields raise an error.
 
+With inference enabled, an integer with leading zeros such as `007` or
+`-01` makes the entire column text, including earlier numbers. Blank
+fields still become `None`. Quoting a number alone does not preserve its
+spelling. Use `infer=False` for identifiers, exact decimal text or fields
+where whitespace matters.
+
+If a column mixes integers and decimals, every integer must be exactly
+representable as a float. Mixed numbers and ordinary text stay separate
+Python values in an object column. For example, `1`, `2.5` and `unknown`
+produce an integer, a float and a string. A column containing only
+missing values has a nullable object schema.
+
 ```python
 from io import StringIO
 from serif import read_csv

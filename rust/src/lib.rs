@@ -10,6 +10,7 @@ use pyo3::prelude::*;
 
 mod buffers;
 mod construction;
+mod csv;
 mod filter;
 mod float_sum;
 mod gather;
@@ -25,6 +26,8 @@ fn _rust(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(strings::string_boundary, m)?)?;
     m.add_function(wrap_pyfunction!(strings::string_split, m)?)?;
     m.add_function(wrap_pyfunction!(construction::pack_int64, m)?)?;
+    m.add_function(wrap_pyfunction!(csv::pack_csv_int64, m)?)?;
+    m.add_function(wrap_pyfunction!(csv::csv_integer_block, m)?)?;
     m.add_function(wrap_pyfunction!(construction::pack_float64, m)?)?;
     m.add_function(wrap_pyfunction!(int_math::int_binary, m)?)?;
     m.add_function(wrap_pyfunction!(join::join_probe_composite, m)?)?;

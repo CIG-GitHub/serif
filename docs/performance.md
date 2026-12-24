@@ -11,6 +11,22 @@
   differ in their final rounding within the bounds pinned by the conformance
   suite.
 
+## CSV ingestion
+
+The general reader uses Python's strict CSV parser, collects rows in
+blocks and determines types across each whole column. A late identifier
+can therefore preserve the original spelling of earlier fields. With
+Rust installed, dense columns of signed 64-bit integers can go directly
+from decoded fields to numeric storage.
+
+For seekable UTF-8 files with a header, comma delimiter and inference
+enabled, Serif can also read complete blocks of plain integer records
+directly. If any block contains quotes, blanks, leading-zero identifiers,
+uneven rows or other unsupported fields, it discards the partial result
+and restarts the general reader from the beginning. A late fallback can
+therefore cost an extra pass over the file. Caller-provided streams always
+use the general reader and never require a rewind.
+
 ## String operations
 
 - For an ASCII column, `lower()` and `upper()` transform the entire byte

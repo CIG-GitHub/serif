@@ -337,3 +337,27 @@ def test_text_headerless_and_header_only():
         empty = _read("a,a\n", infer=False)
     assert empty.shape == (0, 2)
     assert empty.cols(1).schema().kind is str
+
+
+def test_mixed_numeric_text_preserves_each_python_type():
+    # A late text field prevents promotion of the entire column to float.
+    t = _read("amount\n9007199254740993\n1.5\nmissing\n\n")
+    values = list(t.amount)
+    assert values == [9007199254740993, 1.5, "missing", None]
+    assert [type(x) for x in values] == [int, float, str, type(None)]
+    assert t.amount.schema().kind is object
+
+
+def test_big_integers_and_late_identifiers_are_lossless():
+    t = _read("n,id\n9223372036854775808,+5\n-9223372036854775809,-00\n")
+    assert list(t.n) == [2**63, -(2**63) - 1]
+    assert list(t.id) == ["+5", "-00"]
+
+
+@pytest.mark.parametrize("infer", [True, False])
+def test_headerless_rows_across_batches(infer):
+    source = "1,2,3\n" * 1023 + "4,\n\n5,6,7\n"
+    t = _read(source, has_header=False, infer=infer)
+    assert t.shape == (1026, 3)
+    assert list(t.cols(1))[-3:] == ([None, None, 6] if infer else ["", None, "6"])
+    assert list(t.cols(2))[-3:] == [None, None, 7 if infer else "7"]
