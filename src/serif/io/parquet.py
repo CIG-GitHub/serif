@@ -350,7 +350,11 @@ def _read_source(path, *, use_arrow):
             handle.seek(footer_start)
             footer_bytes = handle.read(footer_len)
     except OSError as exc:
-        raise SerifValueError(f"Cannot read Parquet file '{path}'") from exc
+        raise SerifValueError(
+            "read_parquet() expected a readable Parquet file.\n"
+            f"Received {type(exc).__name__} while reading '{path}'.\n"
+            "Check the file path and read permissions."
+        ) from exc
 
     try:
         file_meta, _ = _parse_file_metadata(footer_bytes, 0)

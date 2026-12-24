@@ -384,9 +384,10 @@ def apply_aggregations(table, reductions, group_items, nrows, *, function_name):
             yield name, output, schema
         else:
             raise SerifTypeError(
-                f"aggregations['{name}'] must be a bound Vector method or callable "
-                f"(got {type(function).__name__} {function!r}; did you call "
-                "it by mistake? Use t.col.sum not t.col.sum())"
+                f"Table.{function_name}() expected a bound Vector method or callable "
+                f"for aggregations['{name}'].\n"
+                f"Received {type(function).__name__}.\n"
+                "Pass the method itself, for example t.col.sum without parentheses."
             )
 
 

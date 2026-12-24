@@ -97,7 +97,9 @@ def coalesce(vector, *others):
     Vector = _vector_class()
     if not others:
         raise SerifValueError(
-            "Vector.coalesce() requires at least one fallback Vector"
+            "Vector.coalesce() expected at least one fallback Vector.\n"
+            "Received no arguments.\n"
+            "Pass a Vector of the same length to supply missing values."
         )
 
     vectors = (vector, *others)
@@ -105,13 +107,15 @@ def coalesce(vector, *others):
     for position, other in enumerate(others, start=1):
         if not isinstance(other, Vector) or other.ndims() != 1:
             raise SerifTypeError(
-                "Vector.coalesce() expects only Vector arguments; "
-                f"argument {position} is {type(other).__name__}"
+                "Vector.coalesce() expected only Vector arguments.\n"
+                f"Received an invalid fallback (argument {position} is {type(other).__name__}).\n"
+                "Pass a Vector aligned by position."
             )
         if len(other) != length:
             raise SerifValueError(
-                "Vector.coalesce() length mismatch at argument "
-                f"{position}: {length} != {len(other)}"
+                f"Vector.coalesce() expected fallback length {length}.\n"
+                f"Received a length mismatch at argument {position} with length {len(other)}.\n"
+                "Align the fallback with the original Vector by position."
             )
 
     result_kind, contributors = _common_kind(vectors)

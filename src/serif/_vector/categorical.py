@@ -22,7 +22,7 @@ from .storage import _CategoryStorage
 from .storage import concatenate_storages
 from .dtype import Schema
 from .selection import take_storage
-from .._validation import require_bool
+from .._validation import DIRECTION_HINT, MISSING_HINT, require_bool
 from ..errors import SerifValueError, SerifTypeError
 
 
@@ -460,8 +460,8 @@ class _Category(Vector):
     def sort_by(self, reverse=False, na_last=True):
         """Sort by category order, with missing values last by default."""
         from .transforms import _null_sort_flag
-        require_bool(reverse, "reverse")
-        require_bool(na_last, "na_last")
+        require_bool(reverse, "reverse", "Vector.sort_by()", DIRECTION_HINT)
+        require_bool(na_last, "na_last", "Vector.sort_by()", MISSING_HINT)
         n = len(self)
         key_fn = lambda i: (
             _null_sort_flag(self._code_storage.is_null(i), reverse, na_last),

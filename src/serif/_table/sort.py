@@ -1,7 +1,7 @@
 """Stable Table sorting and coordinated row permutation."""
 
 from .._execution import DECLINED
-from .._validation import type_mismatch
+from .._validation import DIRECTION_HINT, MISSING_HINT, require_bool, type_mismatch
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
 from .._vector import dispatch as _vector_dispatch
@@ -92,59 +92,62 @@ def sort_by(table, by, reverse=False, na_last=True):
     """Return a new Table sorted by one or more keys."""
     Table = _table_class()
 
-    if type(na_last) is not bool:
-        raise SerifTypeError(type_mismatch(
-            "Table.sort_by()", "na_last to be a boolean", na_last,
-            hint="Use True to put missing values last or False to put them first.",
-        ))
+    require_bool(na_last, "na_last", "Table.sort_by()", MISSING_HINT)
 
     # --- 1. Normalize `by` into a list of specs ---
     if isinstance(by, (str, Vector)):
         keys = [by]
     elif isinstance(by, (list, tuple)):
         if not by:
-            raise SerifValueError("sort_by() requires at least one sort key")
+            raise SerifValueError(
+                "Table.sort_by() expected at least one sort key.\n"
+                "Received an empty sequence for by.\n"
+                "Pass a column name or a Vector."
+            )
         keys = list(by)
     else:
         raise SerifTypeError(
-            "sort_by() expects a Vector, column name, or sequence of these; "
-            f"got {type(by).__name__}"
+            type_mismatch(
+                "Table.sort_by()", "by to specify column names or Vectors", by,
+                hint="Pass a single key or a list or tuple of keys.",
+            )
         )
 
     # --- 2. Normalize `reverse` to list[bool] ---
-    direction_hint = "Use True for descending or False for ascending."
     if isinstance(reverse, bool):
         rev_flags = [reverse] * len(keys)
     elif isinstance(reverse, (list, tuple)):
         if len(reverse) != len(keys):
             raise SerifValueError(
-                f"reverse has length {len(reverse)}, but sort keys have "
-                f"length {len(keys)}"
+                "Table.sort_by() expected one boolean per sort key in reverse.\n"
+                f"Received a flag count of {len(reverse)} for a key count of {len(keys)}.\n"
+                "Pass one boolean to apply the same direction to all keys."
             )
         rev_flags = []
         for i, value in enumerate(reverse):
             if type(value) is not bool:
                 raise SerifTypeError(type_mismatch(
                     "Table.sort_by()", "one boolean per sort key in reverse", value,
-                    index=i, hint=direction_hint,
+                    index=i, hint=DIRECTION_HINT,
                 ))
             rev_flags.append(value)
     else:
         raise SerifTypeError(type_mismatch(
             "Table.sort_by()", "reverse to be a boolean, a list of booleans or a tuple of booleans",
-            reverse, hint=direction_hint,
+            reverse, hint=DIRECTION_HINT,
         ))
 
     # --- 3. Resolve all keys to Vector columns from this table ---
     resolved = []
     nrows = len(table)
 
-    for spec in keys:
+    for index, spec in enumerate(keys):
         column = _columns.resolve_column(table, spec)
         if len(column) != nrows:
             raise SerifValueError(
-                f"Sort key has length {len(column)}, but table has "
-                f"{nrows} rows"
+                f"Table.sort_by() expected one sort value per row ({nrows}).\n"
+                f"Received a key of length {len(column)} at zero-based index {index}.\n"
+                "Use a column from the table being sorted."
             )
         resolved.append(column)
 

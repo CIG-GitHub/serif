@@ -105,3 +105,25 @@ except SerifError:
 Use `table['col']` for dictionary-style access or check existence with `'col' in table.column_names()`.
 
 
+## Reading a diagnostic
+
+When Serif can suggest a correction, look for three details in order.
+The first line names the operation and its rule. The second describes
+the input that failed. The last gives a way to proceed.
+
+For example, calling `orders.left_join(shops, ["shop", "day"], "shop")`
+supplies two keys on the left and one on the right.
+
+```text
+Table.left_join() expected left_on and right_on to have the same length.
+Received key counts of 2 on the left and 1 on the right.
+Pair each left key with a right key in the same order.
+```
+
+If both tables identify a record by shop and day, pass
+`["shop", "day"]` on both sides. If only the shop identifies a record,
+pass `"shop"` on both sides. Serif cannot choose the intended relationship.
+
+Use exception classes for program logic. Wording can change, and some
+errors already explain the cause in a single line. Contributors can find
+the [message conventions in the development guide](development.md#writing-error-messages).

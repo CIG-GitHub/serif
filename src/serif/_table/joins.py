@@ -42,7 +42,7 @@ def _validate_key_tuple_hashable(key_tuple, key_cols, row_idx):
         ) from exc
 
 
-def _validate_join_keys(table, other, left_on, right_on):
+def _validate_join_keys(table, other, left_on, right_on, operation):
     """Validate and normalize join key specifications."""
     from datetime import date, datetime
 
@@ -84,15 +84,25 @@ def _validate_join_keys(table, other, left_on, right_on):
         right_on = [right_on]
 
     if not (isinstance(left_on, list) and isinstance(right_on, list)):
+        name, value = (
+            ("right_on", right_on) if isinstance(left_on, list) else ("left_on", left_on)
+        )
         raise SerifValueError(
-            "left_on and right_on must be strings, Vectors, or lists"
+            f"{operation} expected {name} to be a column name, Vector or list of keys.\n"
+            f"Received {type(value).__name__}.\n"
+            "Use a list for multiple keys."
         )
     if not left_on or not right_on:
-        raise SerifValueError("Must specify at least 1 join key")
+        raise SerifValueError(
+            f"{operation} expected at least one join key on each side.\n"
+            f"Received key counts of {len(left_on)} on the left and {len(right_on)} on the right.\n"
+            "Specify both left_on and right_on."
+        )
     if len(left_on) != len(right_on):
         raise SerifValueError(
-            f"left_on and right_on must have same length: "
-            f"got {len(left_on)} and {len(right_on)}"
+            f"{operation} expected left_on and right_on to have the same length.\n"
+            f"Received key counts of {len(left_on)} on the left and {len(right_on)} on the right.\n"
+            "Pair each left key with a right key in the same order."
         )
 
     normalized = []
@@ -213,6 +223,7 @@ def _join(
     left_on,
     right_on,
     *,
+    operation,
     expect_left_unique,
     expect_right_unique,
     keep_unmatched_left,
@@ -220,9 +231,15 @@ def _join(
 ):
     """Shared orchestration for inner, left, and full joins."""
     Table = _table_class()
-    require_bool(expect_left_unique, "expect_left_unique")
-    require_bool(expect_right_unique, "expect_right_unique")
-    pairs = _validate_join_keys(table, other, left_on, right_on)
+    require_bool(
+        expect_left_unique, "expect_left_unique", operation,
+        "Use True to require unique left keys or False to allow duplicates.",
+    )
+    require_bool(
+        expect_right_unique, "expect_right_unique", operation,
+        "Use True to require unique right keys or False to allow duplicates.",
+    )
+    pairs = _validate_join_keys(table, other, left_on, right_on, operation)
     left_keys = [left_key for left_key, _ in pairs]
     right_keys = [right_key for _, right_key in pairs]
 
@@ -338,6 +355,7 @@ def inner_join(
         right_on,
         expect_left_unique=expect_left_unique,
         expect_right_unique=expect_right_unique,
+        operation="Table.inner_join()",
         keep_unmatched_left=False,
         keep_unmatched_right=False,
     )
@@ -358,6 +376,7 @@ def left_join(
         right_on,
         expect_left_unique=expect_left_unique,
         expect_right_unique=expect_right_unique,
+        operation="Table.left_join()",
         keep_unmatched_left=True,
         keep_unmatched_right=False,
     )
@@ -378,6 +397,7 @@ def full_join(
         right_on,
         expect_left_unique=expect_left_unique,
         expect_right_unique=expect_right_unique,
+        operation="Table.full_join()",
         keep_unmatched_left=True,
         keep_unmatched_right=True,
     )

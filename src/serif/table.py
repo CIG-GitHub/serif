@@ -94,8 +94,9 @@ class Table(Vector):
             lengths = {len(col) for col in initial}
             if len(lengths) > 1:
                 raise SerifValueError(
-                    f"Table columns must all have the same length; "
-                    f"got lengths {sorted(lengths)}."
+                    "Table() expected all columns to have the same length.\n"
+                    f"Received column lengths {sorted(lengths)}.\n"
+                    "Supply one value per row in each column."
                 )
 
         self._length = len(initial[0]) if initial else 0

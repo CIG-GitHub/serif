@@ -3,6 +3,7 @@
 from collections.abc import Iterable
 
 from .._validation import claim_target
+from .._validation import mask_mismatch
 from .._validation import reject_boolean_position
 from .._validation import selector_schema
 from ..errors import SerifIndexError
@@ -373,7 +374,7 @@ def validate_assignment_rows(table, row_spec):
         if schema.kind is bool:
             if len(row_spec) != nrows:
                 raise SerifValueError(
-                    f"Boolean mask length mismatch: {len(row_spec)} != {nrows}"
+                    mask_mismatch("Table assignment", nrows, len(row_spec))
                 )
             return
         if schema.kind is int and not schema.nullable:
@@ -387,7 +388,7 @@ def validate_assignment_rows(table, row_spec):
         if isinstance(row_spec, list) and all(type(item) is bool for item in row_spec):
             if len(row_spec) != nrows:
                 raise SerifValueError(
-                    f"Boolean mask length mismatch: {len(row_spec)} != {nrows}"
+                    mask_mismatch("Table assignment", nrows, len(row_spec))
                 )
             return
         if not all(type(item) is int for item in row_spec):

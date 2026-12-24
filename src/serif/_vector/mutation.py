@@ -6,6 +6,7 @@ from datetime import datetime
 from weakref import ref
 
 from .._validation import claim_target
+from .._validation import mask_mismatch
 from .._validation import reject_boolean_position
 from .._validation import selector_schema
 from ..errors import SerifIndexError
@@ -155,6 +156,15 @@ def setitem(vector, key, value):
     vector._setitem_impl(key, value)
 
 
+def _check_assignment_length(expected, actual, rule):
+    if expected != actual:
+        raise SerifValueError(
+            f"Vector assignment expected {rule}.\n"
+            f"Received a sequence of length {actual} for a selection of size {expected}.\n"
+            "Pass a scalar to repeat one value across the selection."
+        )
+
+
 def setitem_impl(vector, key, value):
     """Plan, validate, and apply a Vector assignment."""
     Vector = _vector_class()
@@ -180,7 +190,7 @@ def setitem_impl(vector, key, value):
     ):
         if len(key) != length:
             raise SerifValueError(
-                "Boolean mask length must match vector length."
+                mask_mismatch("Vector assignment", length, len(key))
             )
 
         true_indices = [
@@ -191,10 +201,9 @@ def setitem_impl(vector, key, value):
         true_count = len(true_indices)
 
         if is_sequence_value:
-            if true_count != len(value):
-                raise SerifValueError(
-                    "Iterable length must match number of True mask elements."
-                )
+            _check_assignment_length(
+                true_count, len(value), "the value count to match the number of True mask elements",
+            )
             for index, new_value in zip(true_indices, value):
                 updates.append((index, new_value))
         else:
@@ -206,10 +215,9 @@ def setitem_impl(vector, key, value):
         slice_length = len(range(start, stop, step))
 
         if is_sequence_value:
-            if slice_length != len(value):
-                raise SerifValueError(
-                    "Slice length and value length must match."
-                )
+            _check_assignment_length(
+                slice_length, len(value), "one value per selected slice position",
+            )
             values_to_assign = value
         else:
             values_to_assign = [value] * slice_length
@@ -238,8 +246,9 @@ def setitem_impl(vector, key, value):
         and all(isinstance(i, int) and not isinstance(i, bool) for i in key)
     ):
         if is_sequence_value:
-            if len(key) != len(value):
-                raise SerifValueError("Index collection must match value length.")
+            _check_assignment_length(
+                len(key), len(value), "one value per selected index",
+            )
             pairs = zip(key, value)
         else:
             pairs = ((index, value) for index in key)

@@ -14,10 +14,24 @@ def type_mismatch(operation, expected, value, *, index=None, hint=None):
     return f"{message}\n{hint}" if hint else message
 
 
-def require_bool(value, name):
+DIRECTION_HINT = "Use True for descending or False for ascending."
+MISSING_HINT = "Use True to put missing values last or False to put them first."
+
+
+def require_bool(value, name, operation, hint):
     if type(value) is not bool:
-        raise SerifTypeError(f"{name} must be bool, got {type(value).__name__}")
+        raise SerifTypeError(type_mismatch(
+            operation, f"{name} to be a boolean", value, hint=hint,
+        ))
     return value
+
+
+def mask_mismatch(operation, size, mask_size):
+    return (
+        f"{operation} expected one boolean per position.\n"
+        f"Received a mask length mismatch (mask length {mask_size}, expected {size}).\n"
+        "Build the mask from the object being indexed."
+    )
 
 
 def reject_boolean_position(key):
