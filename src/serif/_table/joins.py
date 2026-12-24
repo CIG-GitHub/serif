@@ -255,11 +255,19 @@ def _join(
     shared_keys = _shared_key_slots(left_columns, right_columns, pairs)
     drop_right_indices = set(shared_keys.values())
 
-    probed = DECLINED
     if len(pairs) == 1:
         probed = _dispatch.join_single_key(
             left_keys[0]._storage,
             right_keys[0]._storage,
+            expect_left_unique,
+            expect_right_unique,
+            keep_unmatched_left,
+            keep_unmatched_right,
+        )
+    else:
+        probed = _dispatch.join_composite(
+            [column._storage for column in left_keys],
+            [column._storage for column in right_keys],
             expect_left_unique,
             expect_right_unique,
             keep_unmatched_left,

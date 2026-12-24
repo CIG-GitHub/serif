@@ -1,5 +1,5 @@
 """
-Conformance tests for the OPTIONAL Rust single-key int64 / int32 join
+Conformance tests for the OPTIONAL Rust integer join
 probe (serif._table._rust.joins.probe_int64); date keys exercise the int32
 entry point as day ticks.
 
@@ -344,3 +344,50 @@ def test_native_take_rejects_invalid_buffers():
         _rust.take_int64((data, None, data), out)
     with pytest.raises(ValueError, match='length'):
         _rust.take_int64((data, b'xx', data), out)
+
+
+@pytest.mark.parametrize("flavor", FLAVORS)
+@pytest.mark.parametrize("left_unique,right_unique", CARDINALITY)
+def test_composite_matches_python(flavor, left_unique, right_unique, monkeypatch):
+    keys = ["shop", "item", "day"]
+    left = Table({"shop": [-2, 1, -2, 1], "item": [9, 8, 9, 9],
+                  "day": [1, 2, 1, 2], "lv": [4, 3, 2, 1]})
+    right = Table({"shop": [1, -2, 3, -2], "item": [8, 9, 7, 9],
+                   "day": [1, 1, 2, 1], "rv": [5, 6, 7, 8]})
+
+    def make():
+        return getattr(left, flavor)(
+            right, keys, keys, expect_left_unique=left_unique,
+            expect_right_unique=right_unique,
+        )
+
+    _conform(make, monkeypatch)
+
+
+@pytest.mark.parametrize("flavor", FLAVORS)
+def test_composite_runs_natively_with_shared_bounds(flavor, monkeypatch):
+    from serif._table import joins
+
+    keys = ["a", "b"]
+    left = Table({"a": [I64_MIN, I64_MIN + 1], "b": [0, 1]})
+    right = Table({"a": [I64_MIN + 1, I64_MIN + 2], "b": [1, 2]})
+    join = getattr(left, flavor)
+    expected = _all_pure(lambda: join(right, keys, keys), monkeypatch)
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("eligible composite join fell back to Python")
+
+    monkeypatch.setattr(joins, "_probe_python", unexpected)
+    _assert_tables_identical(expected, join(right, keys, keys))
+
+
+@pytest.mark.parametrize("a,b", [
+    ([I64_MIN, I64_MAX], [1, 2]),  # span overflows
+    ([0, 2**32], [0, 2**32]),     # product overflows
+    ([1, None], [2, 3]),
+    ([1, 2], ["a", "b"]),
+    ([], []),
+])
+def test_composite_declines_unsupported_keys(a, b):
+    keys = [Vector(values)._storage for values in (a, b)]
+    assert rust_joins.probe_composite(keys, keys, False, False, False, False) is DECLINED
