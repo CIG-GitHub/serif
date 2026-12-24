@@ -28,7 +28,12 @@
 
 ## Joins
 - `inner_join`, `left_join`, `full_join`: O(n + m) hash table construction + lookups
-- Multi-key joins: same complexity, tuple keys
+- Multi-key joins use Python tuple keys by default. For unmasked int64
+  columns, the optional Rust backend can encode each tuple as one integer
+  using the same per-column ranges on both sides. This costs one extra
+  64-bit integer per input row. If the product of the ranges exceeds
+  `i64::MAX`, Serif falls back to tuple keys. Duplicate-key errors also
+  use the Python path so the diagnostic names the original tuple.
 
 ## Aggregations
 - `aggregate()`: O(n) partition build + O(groups × agg_cost)

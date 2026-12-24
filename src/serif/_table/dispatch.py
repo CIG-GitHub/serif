@@ -15,6 +15,17 @@ def group_single_key(storage):
     return result
 
 
+def join_composite(left, right, expect_left_unique, expect_right_unique,
+                   keep_unmatched_left, keep_unmatched_right):
+    """Try the native composite probe before Python builds per-row tuples."""
+    from ._rust import joins as rust
+
+    return rust.probe_composite(
+        left, right, expect_left_unique, expect_right_unique,
+        keep_unmatched_left, keep_unmatched_right,
+    )
+
+
 def join_single_key(
     left_storage,
     right_storage,

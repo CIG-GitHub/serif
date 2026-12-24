@@ -1,4 +1,4 @@
-//! Single-key int64 / int32 join probe with Python's semantics.
+//! Integer join probe with Python's semantics.
 //!
 //! Keys of either width are read as i64 (int32 keys, e.g. date32 day
 //! ticks, widen as they are read), so everything below works on i64.
@@ -452,9 +452,100 @@ fn probe_buffers<'py, T: Element + Copy + Into<i64>>(
     Ok(Some(tuple))
 }
 
+/// Encode a tuple as mixed-radix digits. Both sides must use the same
+/// minimum and radix for each column. The checked product bounds every
+/// intermediate code, so different tuples can never collide.
+fn pack_columns(left: &[&[i64]], right: &[&[i64]]) -> Option<(Vec<i64>, Vec<i64>)> {
+    if left.len() < 2 || left.len() != right.len() {
+        return None;
+    }
+    let (n, m) = (left[0].len(), right[0].len());
+    if n == 0 || m == 0 || n.max(m) >= EMPTY as usize {
+        return None;
+    }
+    let mut lhs = vec![0; n];
+    let mut rhs = vec![0; m];
+    let mut domain = 1_i64;
+    for (&a, &b) in left.iter().zip(right) {
+        if a.len() != n || b.len() != m {
+            return None;
+        }
+        let (low, high) = a
+            .iter()
+            .chain(b)
+            .fold((a[0], a[0]), |(lo, hi), &v| (lo.min(v), hi.max(v)));
+        let radix = high.checked_sub(low)?.checked_add(1)?;
+        domain = domain.checked_mul(radix)?;
+        for (codes, values) in [(&mut lhs, a), (&mut rhs, b)] {
+            for (code, &value) in codes.iter_mut().zip(values) {
+                *code = *code * radix + (value - low);
+            }
+        }
+    }
+    Some((lhs, rhs))
+}
+
+#[pyfunction]
+pub fn join_probe_composite<'py>(
+    py: Python<'py>,
+    left: Vec<PyBuffer<i64>>,
+    right: Vec<PyBuffer<i64>>,
+    expect_left_unique: bool,
+    expect_right_unique: bool,
+    keep_unmatched_left: bool,
+    keep_unmatched_right: bool,
+) -> PyResult<Option<Bound<'py, PyTuple>>> {
+    let a = left
+        .iter()
+        .map(|buf| read(buf, "left"))
+        .collect::<PyResult<Vec<_>>>()?;
+    let b = right
+        .iter()
+        .map(|buf| read(buf, "right"))
+        .collect::<PyResult<Vec<_>>>()?;
+    let Some((lhs, rhs)) = pack_columns(&a, &b) else {
+        return Ok(None);
+    };
+    let outcome = probe(
+        &Keys {
+            values: &lhs,
+            valid: None,
+        },
+        &Keys {
+            values: &rhs,
+            valid: None,
+        },
+        expect_left_unique,
+        expect_right_unique,
+        keep_unmatched_left,
+        keep_unmatched_right,
+    );
+    // On cardinality errors let Python report the original tuple and count.
+    match outcome {
+        Probe::Ok(li, ri) => Ok(Some(PyTuple::new(
+            py,
+            [to_bytes(py, &li), to_bytes(py, &ri)],
+        )?)),
+        _ => Ok(None),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn composite_codes_share_ranges_and_preserve_constant_columns() {
+        let left: &[&[i64]] = &[&[-1, 0], &[7, 7], &[9, 8]];
+        let right: &[&[i64]] = &[&[0, 1, -1], &[7, 7, 7], &[8, 6, 9]];
+        assert_eq!(pack_columns(left, right), Some((vec![3, 6], vec![6, 8, 3])));
+    }
+
+    #[test]
+    fn composite_declines_invalid_shapes() {
+        assert!(pack_columns(&[&[1], &[2]], &[&[1]]).is_none());
+        assert!(pack_columns(&[&[1], &[2, 3]], &[&[1], &[2]]).is_none());
+    }
 
     fn run<T: Copy + Into<i64>>(left: &[T], right: &[T], flags: (bool, bool, bool, bool)) -> Probe {
         let left = Keys {

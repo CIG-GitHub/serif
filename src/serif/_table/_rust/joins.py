@@ -1,4 +1,4 @@
-"""Optional Rust physical implementation for single-key int Table joins.
+"""Optional Rust physical implementation for integer Table joins.
 
 One compiled probe covers every cardinality and outer-join shape, including
 nullable keys (nulls never match), with the pure probe's row order and
@@ -20,6 +20,27 @@ def _keys(storage):
         mask = storage._mask
         return storage._data, None if mask is None else mask._buf
     return None
+
+
+def probe_composite(left, right, expect_left_unique, expect_right_unique,
+                    keep_unmatched_left, keep_unmatched_right):
+    """Pack unmasked int64 components when their joint domain fits."""
+    kernel = getattr(_rs, 'join_probe_composite', None)
+    if not _USE_RUST or kernel is None:
+        return DECLINED
+    for storage in (*left, *right):
+        if (not isinstance(storage, ArrayStorage) or storage._data.typecode != 'q'
+                or storage._mask is not None or not len(storage)):
+            return DECLINED
+    result = kernel(
+        [column._data for column in left],
+        [column._data for column in right],
+        expect_left_unique, expect_right_unique,
+        keep_unmatched_left, keep_unmatched_right,
+    )
+    if result is None:
+        return DECLINED
+    return 'ok', memoryview(result[0]).cast('q'), memoryview(result[1]).cast('q')
 
 
 def probe_int64(

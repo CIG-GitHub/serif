@@ -1031,9 +1031,9 @@ def test_invalid_join_keys_raise_before_dispatch(monkeypatch):
         left.inner_join(right, Vector([1, 2]), 'key')
 
 
-def test_multi_key_join_skips_optional_dispatch(monkeypatch):
+def test_multi_key_join_skips_single_key_dispatch(monkeypatch):
     def unexpected(*args):
-        raise AssertionError('multi-key join reached optional dispatch')
+        raise AssertionError('multi-key join reached single-key dispatch')
 
     monkeypatch.setattr(table_dispatch, 'join_single_key', unexpected)
 
