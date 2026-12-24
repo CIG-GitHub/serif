@@ -186,21 +186,34 @@ assert not any(result.failed for result in results)
 
 ## Writing error messages
 
-Start with the public operation the caller requested. Identify the argument
-or selector, state the requirement, and report what Serif received. Include
-the smallest useful piece of context, such as the zero-based position of a
-bad flag, both lengths in a mismatch, or which side of a join failed.
+Keep the same order for argument diagnostics. Give each part its own line.
 
-For example, sorting two columns with `reverse=[True, 1]` should report
+1. Name the public operation and explain the expected rule in the user's
+   vocabulary. Include the argument name.
+2. State what Serif received. For an invalid element include its zero-based
+   index. Omit the index when the argument itself is invalid.
+3. Give a reliable next step when available. Explain what each choice does
+   without guessing the caller's intent.
+
+For `reverse=1` the entire argument is invalid.
 
 ```text
-Table.sort_by() reverse[1] must be bool, got int
+Table.sort_by() expected reverse to be a boolean, a list of booleans or a tuple of booleans.
+Received 1 (int).
+Use True for descending or False for ascending.
 ```
 
-- Use `type_mismatch` in `_validation.py` for argument type errors. Pass
-  the original object so the helper can name its type without calling
-  `repr`, consuming an iterator or materializing a deferred table.
-  For strict boolean flags, use `require_bool` with the operation name.
+For `reverse=[True, 1]` with two sort keys, only the second direction is invalid.
+
+```text
+Table.sort_by() expected one boolean per sort key in reverse.
+Received 1 (int) at zero-based index 1.
+Use True for descending or False for ascending.
+```
+
+- Use `type_mismatch` in `_validation.py` for argument type errors. It shows
+  small built-in integers for options and otherwise reports the type alone.
+  Avoid rendering user objects or materializing deferred data.
 - For invalid values, quote a short, safe option when it identifies the
   problem. For user data prefer a type, position, shape or count. Avoid
   dumping cell contents, whole collections or backend internals.

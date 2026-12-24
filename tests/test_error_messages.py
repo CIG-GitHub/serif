@@ -10,20 +10,33 @@ class Unprintable:
         raise AssertionError("Diagnostics must not render user data")
 
 
+DIRECTION = "Use True for descending or False for ascending."
+SCALAR = "reverse to be a boolean, a list of booleans or a tuple of booleans"
+PER_KEY = "one boolean per sort key in reverse"
+
+
 @pytest.mark.parametrize(
-    "options, detail",
+    "options, rule, received, hint",
     [
-        ({"na_last": 0}, "na_last must be bool, got int"),
-        ({"reverse": Unprintable()}, "reverse must be bool or sequence[bool], got Unprintable"),
-        ({"reverse": [True, 1]}, "reverse[1] must be bool, got int"),
+        ({"reverse": 1}, SCALAR, "1 (int)", DIRECTION),
+        ({"reverse": Unprintable()}, SCALAR, "Unprintable", DIRECTION),
+        ({"reverse": [True, 1]}, PER_KEY, "1 (int) at zero-based index 1", DIRECTION),
+        ({"reverse": (0, False)}, PER_KEY, "0 (int) at zero-based index 0", DIRECTION),
+        (
+            {"na_last": 0}, "na_last to be a boolean", "0 (int)",
+            "Use True to put missing values last or False to put them first.",
+        ),
     ],
 )
-def test_sort_flag_diagnostics(options, detail):
+def test_sort_flag_diagnostics(options, rule, received, hint):
     table = Table({"a": [1, 1], "b": [2, 1]})
     with pytest.raises(SerifTypeError) as error:
         table.sort_by(["a", "b"], **options)
-    assert "Table.sort_by()" in str(error.value)
-    assert detail in str(error.value)
+    assert str(error.value).splitlines() == [
+        f"Table.sort_by() expected {rule}.",
+        f"Received {received}.",
+        hint,
+    ]
 
 
 def test_sort_accepts_boolean_flags():

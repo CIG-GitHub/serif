@@ -1,7 +1,7 @@
 """Stable Table sorting and coordinated row permutation."""
 
 from .._execution import DECLINED
-from .._validation import require_bool, type_mismatch
+from .._validation import type_mismatch
 from ..errors import SerifTypeError
 from ..errors import SerifValueError
 from .._vector import dispatch as _vector_dispatch
@@ -92,7 +92,11 @@ def sort_by(table, by, reverse=False, na_last=True):
     """Return a new Table sorted by one or more keys."""
     Table = _table_class()
 
-    require_bool(na_last, "na_last", operation="Table.sort_by()")
+    if type(na_last) is not bool:
+        raise SerifTypeError(type_mismatch(
+            "Table.sort_by()", "na_last to be a boolean", na_last,
+            hint="Use True to put missing values last or False to put them first.",
+        ))
 
     # --- 1. Normalize `by` into a list of specs ---
     if isinstance(by, (str, Vector)):
@@ -108,6 +112,7 @@ def sort_by(table, by, reverse=False, na_last=True):
         )
 
     # --- 2. Normalize `reverse` to list[bool] ---
+    direction_hint = "Use True for descending or False for ascending."
     if isinstance(reverse, bool):
         rev_flags = [reverse] * len(keys)
     elif isinstance(reverse, (list, tuple)):
@@ -116,16 +121,19 @@ def sort_by(table, by, reverse=False, na_last=True):
                 f"reverse has length {len(reverse)}, but sort keys have "
                 f"length {len(keys)}"
             )
-        rev_flags = [
-            require_bool(value, f"reverse[{i}]", operation="Table.sort_by()")
-            for i, value in enumerate(reverse)
-        ]
+        rev_flags = []
+        for i, value in enumerate(reverse):
+            if type(value) is not bool:
+                raise SerifTypeError(type_mismatch(
+                    "Table.sort_by()", "one boolean per sort key in reverse", value,
+                    index=i, hint=direction_hint,
+                ))
+            rev_flags.append(value)
     else:
-        raise SerifTypeError(
-            type_mismatch(
-                "reverse", "bool or sequence[bool]", reverse, operation="Table.sort_by()"
-            )
-        )
+        raise SerifTypeError(type_mismatch(
+            "Table.sort_by()", "reverse to be a boolean, a list of booleans or a tuple of booleans",
+            reverse, hint=direction_hint,
+        ))
 
     # --- 3. Resolve all keys to Vector columns from this table ---
     resolved = []
