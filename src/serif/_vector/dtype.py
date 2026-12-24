@@ -19,11 +19,10 @@ from ..errors import SerifValueError
 
 
 Schema = namedtuple('Schema', ['kind', 'nullable'])
-"""
-Describes the semantic type of a Vector column.
+Schema.__doc__ = """Describe a Vector type and whether it accepts None.
 
-Fields
-------
+Parameters
+----------
 kind : type
     Python type (int, float, str, date, etc.)
 nullable : bool

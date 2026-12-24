@@ -190,6 +190,7 @@ class _Category(Vector):
         )
 
     def copy(self, new_storage=None, name=..., **kwargs):
+        """Return an independent categorical copy retaining category order."""
         if new_storage is None:
             import copy
             return _Category(
@@ -457,6 +458,7 @@ class _Category(Vector):
     # ------------------------------------------------------------------
 
     def sort_by(self, reverse=False, na_last=True):
+        """Sort by category order, with missing values last by default."""
         from .transforms import _null_sort_flag
         require_bool(reverse, "reverse")
         require_bool(na_last, "na_last")
@@ -485,6 +487,7 @@ class _Category(Vector):
     # ------------------------------------------------------------------
 
     def isin(self, values):
+        """Test membership, returning False for missing values. Compare is_in()."""
         value_set = set(values) if not isinstance(values, set) else values
         result = [False if v is None else v in value_set for v in self._storage]
         return Vector._from_iterable_known_dtype(result, Schema(bool, False))
@@ -494,7 +497,9 @@ class _Category(Vector):
     # ------------------------------------------------------------------
 
     def ndims(self):
+        """Return 1 for a categorical Vector."""
         return 1
 
     def schema(self):
+        """Return the schema of the decoded labels. See categories for their order."""
         return self._dtype

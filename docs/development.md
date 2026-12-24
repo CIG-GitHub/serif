@@ -145,3 +145,30 @@ principles a change must satisfy — features must earn their place.
 ## Public API review
 
 The [discoverability audit](development/api-inventory.md) maps Table and Vector operations to runtime completion, Python syntax and existing guides. It also records documentation gaps and examples for checking assignment behavior.
+
+## Public docstrings
+
+Start with what the caller gets or what changes. Name the receiver when
+the same method behaves differently on a Vector and a Table. Mention
+missing values, ordering or ownership when they affect the result.
+
+A single sentence is enough for a straightforward property. For more
+involved calls, use NumPy-style Parameters, Returns, Raises and Examples
+sections where useful. Describe the conditions behind an error and show
+the correct call when the mistake is easy to make.
+
+Make examples self-contained. Import the public names, build a small
+input and check a stable value such as a list or shape. Inspect the result
+with `help(Table.aggregate)` or `help(Vector.fillna)` and run the examples
+from an installed checkout.
+
+```python
+import doctest
+import serif.display
+import serif.table
+import serif.vector
+
+modules = (serif.table, serif.vector, serif.display)
+results = [doctest.testmod(module) for module in modules]
+assert not any(result.failed for result in results)
+```

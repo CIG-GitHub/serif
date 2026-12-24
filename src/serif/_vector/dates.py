@@ -80,7 +80,7 @@ class _Date(Vector):
         )
 
     def __add__(self, other):
-        """ adding integers is adding days """
+        """Offset each date by an integer number of days or a timedelta."""
         # Native storage moves its day ticks; anything the tick path
         # declines (or that leaves the date range) takes the boxed path.
         offsets = _day_offsets(other, 1, len(self))
@@ -130,6 +130,7 @@ class _Date(Vector):
         return super().__add__(other)
 
     def __radd__(self, other):
+        """Add the supplied day offset to each date."""
         if isinstance(other, timedelta):
             storage = _temporal.shift_days(
                 self._storage, _day_offsets(other, 1, len(self)))
@@ -249,6 +250,7 @@ class _Date(Vector):
         return super().__rsub__(other)
 
     def eomonth(self):
+        """Return the last date of each month, preserving None positions."""
         storage = _temporal.month_ends(self._storage)
         if storage is not None:
             return _wrap(storage, date)
