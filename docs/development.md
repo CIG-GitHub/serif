@@ -43,6 +43,17 @@ python -m pytest tests/ -v          # verbose (what CI runs)
 python -m pytest tests/test_joins.py -v   # one file
 ```
 
+Run `python -m pytest tests/test_documentation.py -q` to check examples.
+Use fenced `python` blocks in the README and tutorials. Each page runs in
+order in a fresh session. Follow a block that prints with a fenced `text`
+block containing its exact output. The README fixture provides `sales.csv`
+in a temporary directory.
+
+Each Python block in a reference chapter runs independently. Include its
+imports and use assertions to show the expected results. For docstrings,
+use standard `>>>` doctest prompts and add new modules to the parameter
+list in `test_docstrings`.
+
 CI runs all four supported environments on Python 3.10: pure Python, NumPy
 only, PyArrow only, and NumPy + PyArrow. Python 3.11–3.14 run with both
 accelerators installed; conformance tests exercise their pure fallbacks

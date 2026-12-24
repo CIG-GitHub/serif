@@ -23,14 +23,17 @@ t = Table({
 t >>= {'total': t.price * t.quantity}
 t >>= {'tax': t.total * 0.1}
 
-t
-# 'price ($)'   quantity   total      tax
-#      .price  .quantity  .total     .tax
-#       [int]      [int]   [int]  [float]
-#          10          4      40      4.0
-#          20          5     100     10.0
-#          30          6     180     18.0
-#
+print(t)
+```
+
+```text
+'price ($)'   quantity   total      tax
+     .price  .quantity  .total     .tax
+      [int]      [int]   [int]  [float]
+         10          4      40      4.0
+         20          5     100     10.0
+         30          6     180     18.0
+
 # 3×4 table <int, float>
 ```
 
@@ -86,10 +89,13 @@ t.price * 2                    # names sanitize for dot access
 t >>= {'total': t.price * 2}   # add a column
 t[t.price > 15]                # masks filter rows
 
-t._                            # what do I have again?
-# .first_name   str   'first name'
-# .price        int   'price ($)'
-# .total        int
+print(t._)                     # what do I have again?
+```
+
+```text
+.first_name   str   'first name'
+.price        int   'price ($)'
+.total        int
 ```
 
 ### None means missing
@@ -116,15 +122,19 @@ customers.inner_join(scores, left_on='id', right_on='id')
 
 sales = Table({'customer': ['A', 'B', 'A'], 'amount': [100, 200, 150]})
 
-sales.aggregate(
+totals = sales.aggregate(
     groupby=sales.customer,
     aggregations={'total': sales.amount.sum, 'n': len},
 )
-# customer  total      n
-# [str]     [int]  [int]
-# 'A'         250      2
-# 'B'         200      1
-#
+print(totals)
+```
+
+```text
+customer  total      n
+[str]     [int]  [int]
+'A'         250      2
+'B'         200      1
+
 # 2×3 table <int, str>
 ```
 
