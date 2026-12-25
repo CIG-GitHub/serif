@@ -1,5 +1,7 @@
 """Table window aggregation orchestration and row-wise broadcast."""
 
+from .._execution import DECLINED
+from .aggregation import _grouped_numeric
 from .._validation import require_table_shape
 from . import grouping as _grouping
 
@@ -17,6 +19,10 @@ def window(table, groupby, aggregations=None):
     if aggregations is None:
         aggregations = {}
     groupby, key_names, reductions = _grouping.plan(table, groupby, aggregations, window=True)
+    if groupby and reductions:
+        columns = _grouped_numeric(groupby, key_names, reductions, nrows, window=True)
+        if columns is not DECLINED:
+            return Table(columns)
     partition_index, row_keys = _grouping.build_partition_index(groupby, nrows, track_row_keys=True)
     group_items = list(partition_index.items())
 
