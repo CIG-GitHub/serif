@@ -8,7 +8,7 @@ or columns. Use [`Schema`](#schema) to specify a type and nullability, or
 
 ## Vector
 
-`Vector(initial=(), dtype=None, name=None, **kwargs)`
+`Vector(initial=(), dtype=None, name=None)`
 
 Build a new Vector from an iterable of scalar values. For `n` values, the
 shape is `(n,)`. Serif consumes iterators during construction.
@@ -18,7 +18,10 @@ shape is `(n,)`. Serif consumes iterators during construction.
 | `initial` | Values in iteration order. Omit for an empty Vector. |
 | `dtype` | Leave at `None` for inference, or supply a Python type or a [`Schema`](#schema). |
 | `name` | Optional label available as `v.vector_name`. The default is `None`. |
-| `**kwargs` | The base constructor ignores extra keyword arguments. |
+
+Unexpected keywords raise `TypeError` before Serif consumes the input.
+Use `dtype=int` for a non-nullable integer Vector. The `typesafe` option
+belongs to [`Vector.filled`](#vectorfilled).
 
 ```python
 from serif import Schema, Vector
