@@ -34,33 +34,16 @@ impl IntGroups {
     fn new(keys: PyBuffer<i64>, mask: Option<PyBuffer<u8>>) -> PyResult<Self> {
         let keys = read(&keys, "keys")?;
         let bits = validity(mask.as_ref(), keys.len())?;
-        let mut ids = Vec::with_capacity(keys.len());
-        let mut first = Vec::new();
-        // Small nonnegative ids are common. Bound the direct lookup table
-        // independently of key magnitude and hash everything else.
-        let mut direct = Vec::new();
-        let limit = keys.len().min(65536);
-        let mut sparse = HashMap::new();
-        let mut null = usize::MAX;
-        for (i, &key) in keys.iter().enumerate() {
-            let slot = if !valid(bits, i) {
-                &mut null
-            } else if (key as u64) < limit as u64 {
-                let index = key as usize;
-                if index >= direct.len() {
-                    direct.resize((index + 1).next_power_of_two(), usize::MAX);
-                }
-                &mut direct[index]
-            } else {
-                sparse.entry(key).or_insert(usize::MAX)
-            };
-            if *slot == usize::MAX {
-                *slot = first.len();
-                first.push(i);
-            }
-            ids.push(*slot);
-        }
-        Ok(Self { ids, first })
+        Ok(Self::build(keys, bits))
+    }
+
+    #[staticmethod]
+    fn composite(columns: Vec<PyBuffer<i64>>) -> PyResult<Option<Self>> {
+        let data = columns
+            .iter()
+            .map(|c| read(c, "key"))
+            .collect::<PyResult<Vec<_>>>()?;
+        Ok(crate::keys::pack([&data]).map(|[keys]| Self::build(&keys, None)))
     }
 
     fn sizes(&self) -> Vec<usize> {
@@ -115,5 +98,37 @@ impl IntGroups {
             }
         }
         Ok(counts)
+    }
+}
+
+impl IntGroups {
+    fn build(keys: &[i64], bits: Option<&[u8]>) -> Self {
+        let mut ids = Vec::with_capacity(keys.len());
+        let mut first = Vec::new();
+        // Small nonnegative ids are common. Bound the direct lookup table
+        // independently of key magnitude and hash everything else.
+        let mut direct = Vec::new();
+        let limit = keys.len().min(65536);
+        let mut sparse = HashMap::new();
+        let mut null = usize::MAX;
+        for (i, &key) in keys.iter().enumerate() {
+            let slot = if !valid(bits, i) {
+                &mut null
+            } else if (key as u64) < limit as u64 {
+                let index = key as usize;
+                if index >= direct.len() {
+                    direct.resize((index + 1).next_power_of_two(), usize::MAX);
+                }
+                &mut direct[index]
+            } else {
+                sparse.entry(key).or_insert(usize::MAX)
+            };
+            if *slot == usize::MAX {
+                *slot = first.len();
+                first.push(i);
+            }
+            ids.push(*slot);
+        }
+        Self { ids, first }
     }
 }
