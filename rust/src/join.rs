@@ -452,36 +452,11 @@ fn probe_buffers<'py, T: Element + Copy + Into<i64>>(
     Ok(Some(tuple))
 }
 
-/// Encode a tuple as mixed-radix digits. Both sides must use the same
-/// minimum and radix for each column. The checked product bounds every
-/// intermediate code, so different tuples can never collide.
 fn pack_columns(left: &[&[i64]], right: &[&[i64]]) -> Option<(Vec<i64>, Vec<i64>)> {
-    if left.len() < 2 || left.len() != right.len() {
+    if left.first()?.len().max(right.first()?.len()) >= EMPTY as usize {
         return None;
     }
-    let (n, m) = (left[0].len(), right[0].len());
-    if n == 0 || m == 0 || n.max(m) >= EMPTY as usize {
-        return None;
-    }
-    let mut lhs = vec![0; n];
-    let mut rhs = vec![0; m];
-    let mut domain = 1_i64;
-    for (&a, &b) in left.iter().zip(right) {
-        if a.len() != n || b.len() != m {
-            return None;
-        }
-        let (low, high) = a
-            .iter()
-            .chain(b)
-            .fold((a[0], a[0]), |(lo, hi), &v| (lo.min(v), hi.max(v)));
-        let radix = high.checked_sub(low)?.checked_add(1)?;
-        domain = domain.checked_mul(radix)?;
-        for (codes, values) in [(&mut lhs, a), (&mut rhs, b)] {
-            for (code, &value) in codes.iter_mut().zip(values) {
-                *code = *code * radix + (value - low);
-            }
-        }
-    }
+    let [lhs, rhs] = crate::keys::pack([left, right])?;
     Some((lhs, rhs))
 }
 
