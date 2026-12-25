@@ -45,4 +45,4 @@ def grouped_numeric(keys, sources, *, need_sizes):
         if not hasattr(groups, 'sizes'):
             return DECLINED
         sizes = groups.sizes()
-    return groups.first, results, sizes
+    return groups, results, sizes
