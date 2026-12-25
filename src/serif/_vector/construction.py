@@ -253,6 +253,11 @@ def copy(vector, new_values=None, name=...):
             name=use_name,
         )
 
+    # With no columns, inference has no evidence of the source rank.
+    if new_values is None and not vector._storage and vector.ndims() == 2:
+        from ..table import Table
+        return Table(name=use_name)
+
     # A dtype-unknown Vector or Table needs full class dispatch. An explicitly
     # empty replacement is distinct from copying the original storage.
     source = (

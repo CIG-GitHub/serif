@@ -283,3 +283,25 @@ def test_accelerated_empty_schema_pipeline_conforms(
 
     _assert_identical(expected, actual)
     _assert_contract(actual, key_kind)
+
+
+def test_zero_column_copy_preserves_rank_and_name():
+    source = Table(name="source").freeze()
+    result = source.copy()
+    assert isinstance(result, Table)
+    assert result.shape == (0, 0)
+    assert result.table_name == "source"
+    assert not result.frozen
+    assert source.copy(name=None).table_name is None
+    assert source.copy(name="new").table_name == "new"
+    assert source.copy([]).shape == (0,)
+    assert Vector().copy().shape == (0,)
+
+
+def test_zero_row_copy_preserves_columns():
+    source = Table({"units": Vector(dtype=int)})
+    result = source.copy()
+    assert isinstance(result, Table)
+    assert result.shape == source.shape
+    assert result.column_names() == ["units"]
+    assert result.units.schema() == Schema(int, False)

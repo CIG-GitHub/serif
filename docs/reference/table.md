@@ -58,11 +58,10 @@ See [indexing](../indexing.md) and [naming](../naming.md).
 | `t.frozen` | Read-only Boolean indicating whether the Table is frozen. |
 | `t.batch()` | Return a context manager for repeated edits to this Table. |
 
-The inherited `copy` method builds a Table from a nonempty sequence of
-columns. If you pass replacement values, their shape determines the
-result as in [Vector construction](construction.md#vector). One edge case
-is `Table().copy()`, which returns an empty Vector. Use `Table()` for a
-new zero-column Table.
+`t.copy()` preserves the Table structure even when there are no columns.
+For example, `Table().copy().shape` is `(0, 0)`. Explicit replacement values
+follow [Vector construction](construction.md#vector), so `t.copy([])`
+returns an empty Vector.
 
 ### Writing through the table
 
