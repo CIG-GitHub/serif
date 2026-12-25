@@ -22,6 +22,7 @@ type Totals<T> = (Vec<T>, Vec<usize>);
 
 #[pyclass(frozen)]
 pub struct IntGroups {
+    #[pyo3(get)]
     ids: Vec<usize>,
     #[pyo3(get)]
     first: Vec<usize>,
