@@ -1,5 +1,7 @@
 """Row-aware Table transforms and composition."""
 
+from .._execution import DECLINED
+from . import dispatch as _dispatch
 from .._validation import require_table_shape
 from ..errors import SerifValueError
 from .._vector.selection import take_storage
@@ -27,14 +29,14 @@ def dropna(table):
     )
 
 
-def unique(table):
-    """Return the first occurrence of each distinct row, in source order."""
-    Table = _table_class()
-    columns = tuple(iter_columns(table))
+def _unique_indices(columns, nrows):
+    keep = _dispatch.first_indices([column._storage for column in columns])
+    if keep is not DECLINED:
+        return keep
     seen_hashable = set()
     seen_rows = []
     keep = []
-    for row_index in range(len(table)):
+    for row_index in range(nrows):
         row = tuple(column[row_index] for column in columns)
         try:
             duplicate = row in seen_hashable
@@ -47,6 +49,14 @@ def unique(table):
         except TypeError:
             seen_rows.append(row)
         keep.append(row_index)
+    return keep
+
+
+def unique(table):
+    """Return the first occurrence of each distinct row, in source order."""
+    Table = _table_class()
+    columns = tuple(iter_columns(table))
+    keep = _unique_indices(columns, len(table))
     return Table(
         tuple(
             column._clone(take_storage(column._storage, keep))
