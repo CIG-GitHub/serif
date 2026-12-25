@@ -18,6 +18,7 @@ mod grouping;
 mod int_math;
 mod int_sum;
 mod join;
+mod keys;
 mod sort;
 mod strings;
 
