@@ -152,3 +152,19 @@ def test_window_broadcast(monkeypatch, keys):
     actual = run()
     assert actual.to_dict() == expected.to_dict()
     assert [c.schema() for c in actual.cols()] == [c.schema() for c in expected.cols()]
+
+
+@native
+@pytest.mark.parametrize('data', [
+    {'a': [None, 0, None, -1, 0]},
+    {'a': [-1, 0, -1, -1, 0], 'b': [2, 2, 3, 2, 2]},
+])
+def test_unique_first_indices(data):
+    t = Table(data, name='source')
+    assert rust.first_indices([c._storage for c in t.cols()]) == (
+        [0, 1, 3] if len(data) == 1 else [0, 1, 2]
+    )
+    result = t.unique()
+    assert result._name == 'source'
+    expected = {'a': [None, 0, -1]} if len(data) == 1 else {'a': [-1, 0, -1], 'b': [2, 2, 3]}
+    assert result.to_dict() == expected
