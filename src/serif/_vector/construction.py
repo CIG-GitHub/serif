@@ -221,6 +221,7 @@ def filled(cls, value, length, typesafe=False):
         dtype = infer_dtype([value])
         if typesafe:
             dtype = Schema(dtype.kind, False)
+            value = validate_scalar(value, dtype)
         return from_storage(
             cls,
             storage_from_repeated(value, dtype.kind, length),

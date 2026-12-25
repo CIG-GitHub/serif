@@ -15,7 +15,7 @@ from itertools import repeat
 
 import pytest
 
-from serif import Schema
+from serif import Schema, SerifTypeError
 from serif import Vector
 from serif._vector.dtype import infer_dtype
 from serif._vector.storage import ArrayStorage
@@ -68,6 +68,17 @@ def test_filled_none_is_untyped_nullable():
     assert type(v._storage) is TupleStorage
     assert v.schema() == Schema(object, True)
     assert list(v) == [None, None, None]
+
+
+def test_filled_typesafe_rejects_stored_nulls():
+    with pytest.raises(SerifTypeError, match="Cannot store None in non-nullable"):
+        Vector.filled(None, 3, typesafe=True)
+
+
+def test_filled_typesafe_empty_stores_no_nulls():
+    v = Vector.filled(None, 0, typesafe=True)
+    assert v.schema() == Schema(object, False)
+    assert list(v) == []
 
 
 def test_filled_typesafe_keeps_kind_not_nullable():

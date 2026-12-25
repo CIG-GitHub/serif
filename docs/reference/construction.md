@@ -113,8 +113,8 @@ assert Vector.filled(0, 0).schema() == Schema(int, False)
 
 For positive lengths, `Vector.filled(None, length)` has schema
 `Schema(object, True)`. At length zero the schema is `Schema(object, False)`.
-`typesafe=True` sets the schema's nullable flag to `False` even when the
-repeated value is `None`. It leaves the values unchanged.
+`typesafe=True` requires a non-nullable schema. Repeating `None` a positive
+number of times raises `SerifTypeError`. A length of zero remains valid.
 
 A Boolean or non-integer length raises `SerifTypeError`. A negative integer
 raises `SerifValueError`. Calling `Table.filled(value, length)`
