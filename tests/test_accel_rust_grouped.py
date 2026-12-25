@@ -135,3 +135,36 @@ def test_composite_reductions(monkeypatch):
 def test_composite_overflow_falls_back():
     t = Table({'a': [-(2**63), 0, 0], 'b': [2, 2, 2]})
     assert list(t.aggregate(['a', 'b'], {'n': len}).n) == [1, 2]
+
+
+@native
+@pytest.mark.parametrize('keys', [['a'], ['a', 'b']])
+def test_window_broadcast(monkeypatch, keys):
+    t = Table({'a': [-1, 0, -1, -1], 'b': [2, 2, 3, 2], 'x': [3, None, 1, 4]})
+
+    def run():
+        return t.window(keys, {'s': t.x.sum, 'm': t.x.mean, 'n': len})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rust, '_USE_RUST', False)
+        expected = run()
+    monkeypatch.setattr(grouping, 'build_partition_index', pytest.fail)
+    actual = run()
+    assert actual.to_dict() == expected.to_dict()
+    assert [c.schema() for c in actual.cols()] == [c.schema() for c in expected.cols()]
+
+
+@native
+@pytest.mark.parametrize('data', [
+    {'a': [None, 0, None, -1, 0]},
+    {'a': [-1, 0, -1, -1, 0], 'b': [2, 2, 3, 2, 2]},
+])
+def test_unique_first_indices(data):
+    t = Table(data, name='source')
+    assert rust.first_indices([c._storage for c in t.cols()]) == (
+        [0, 1, 3] if len(data) == 1 else [0, 1, 2]
+    )
+    result = t.unique()
+    assert result._name == 'source'
+    expected = {'a': [None, 0, -1]} if len(data) == 1 else {'a': [-1, 0, -1], 'b': [2, 2, 3]}
+    assert result.to_dict() == expected

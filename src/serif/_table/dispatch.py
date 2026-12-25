@@ -81,3 +81,9 @@ def coalesce_join_key(left, right, li, ri):
     from ._rust import joins
 
     return joins.coalesce(left, right, li, ri)
+
+
+def first_indices(keys):
+    from ._rust import aggregation
+
+    return aggregation.first_indices(keys)
