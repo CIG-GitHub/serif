@@ -26,7 +26,7 @@ def _group_mean(total, count):
     return total / count
 
 
-def _grouped_numeric(key, key_name, reductions, nrows):
+def _grouped_numeric(keys, key_names, reductions, nrows):
     """Plan one pass per distinct storage, retaining requested output order."""
     if not nrows:
         return DECLINED
@@ -51,11 +51,12 @@ def _grouped_numeric(key, key_name, reductions, nrows):
             sources.append(storage)
         outputs.append((name, method, slot))
 
-    result = _dispatch.grouped_numeric(key._storage, sources, need_sizes=need_sizes)
+    result = _dispatch.grouped_numeric([k._storage for k in keys], sources, need_sizes=need_sizes)
     if result is DECLINED:
         return DECLINED
     first, results, sizes = result
-    columns = [key._clone(take_storage(key._storage, first), name=key_name)]
+    columns = [key._clone(take_storage(key._storage, first), name=name)
+               for key, name in zip(keys, key_names, strict=True)]
     for name, method, slot in outputs:
         if method == 'len':
             values = sizes
@@ -125,11 +126,12 @@ def aggregate(table, groupby=None, aggregations=None):
     groupby, key_names, reductions = _grouping.plan(
         table, [] if whole_table else groupby, aggregations,
     )
-    if len(groupby) == 1 and reductions:
-        for execute in (_grouped_numeric, _grouped_sums):
-            columns = execute(groupby[0], key_names[0], reductions, nrows)
-            if columns is not DECLINED:
-                return Table(columns)
+    if groupby and reductions:
+        columns = _grouped_numeric(groupby, key_names, reductions, nrows)
+        if columns is DECLINED and len(groupby) == 1:
+            columns = _grouped_sums(groupby[0], key_names[0], reductions, nrows)
+        if columns is not DECLINED:
+            return Table(columns)
 
     if whole_table:
         partition_index = {(): range(nrows)}

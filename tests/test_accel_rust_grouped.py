@@ -113,3 +113,25 @@ def test_group_sizes_include_missing_rows(monkeypatch):
     assert list(result.known) == [0, 1, 1]
     assert list(result.again) == [2, 2, 1]
     assert list(result.s) == [0, 3, 1]
+
+
+@native
+def test_composite_reductions(monkeypatch):
+    t = Table({'a': [-1, 0, -1, -1], 'b': [2, 2, 3, 2], 'x': [3, None, 1, 4]})
+
+    def run():
+        return t.aggregate(['a', 'b'], {'s': t.x.sum, 'm': t.x.mean, 'n': len})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rust, '_USE_RUST', False)
+        expected = run()
+    monkeypatch.setattr(grouping, 'build_partition_index', pytest.fail)
+    actual = run()
+    assert actual.to_dict() == expected.to_dict()
+    assert [c.schema() for c in actual.cols()] == [c.schema() for c in expected.cols()]
+
+
+@native
+def test_composite_overflow_falls_back():
+    t = Table({'a': [-(2**63), 0, 0], 'b': [2, 2, 2]})
+    assert list(t.aggregate(['a', 'b'], {'n': len}).n) == [1, 2]
