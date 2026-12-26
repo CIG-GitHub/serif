@@ -120,3 +120,30 @@ def test_explicit_fsum_retains_small_terms_under_cancellation(gap):
 def test_explicit_fsum_preserves_intermediate_overflow():
     with pytest.raises(OverflowError):
         Vector([1e308, 1e308, -1e308]).math.fsum()
+
+
+def test_fsum_across_whole_table_groups_and_windows():
+    # Both scales cancel. One compensation term can itself lose the ones.
+    block = [1e40, 1e20, 1.0, -1e20, -1e40]
+    t = Table({
+        'key': [7, 2, 7, 7, 7, 7] * 1000,
+        'value': [block[0], None, *block[1:]] * 1000,
+    })
+    reductions = {'total': t.value.math.fsum}
+    expected = math.fsum(block * 1000)
+    assert expected == 1000.0
+    assert t.value.math.fsum() == expected
+    assert list(t.aggregate(reductions).total) == [expected]
+    assert t.aggregate('key', reductions).to_dict() == {
+        'key': [7, 2], 'total': [expected, 0.0],
+    }
+    assert list(t.window('key', reductions).total) == [
+        expected if key == 7 else 0.0 for key in t.key
+    ]
+
+
+@pytest.mark.parametrize('operation', ['aggregate', 'window'])
+def test_grouped_fsum_preserves_opposite_infinity_error(operation):
+    t = Table({'key': [1, 2, 1], 'value': [math.inf, 1.0, -math.inf]})
+    with pytest.raises(ValueError):
+        getattr(t, operation)('key', {'total': t.value.math.fsum})

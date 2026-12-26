@@ -179,8 +179,9 @@ retains its declared column with an unresolved schema instead of dropping it.
 
 ## 15. Floating-point reductions
 
-With a single native int64 grouping key, including nullable keys,
-`Table.aggregate()` can share one Rust grouping across bound numeric
+With one native int64 key (including nullable keys) or multiple unmasked
+int64 keys whose combined range fits the checked encoding,
+`Table.aggregate()` and `Table.window()` can share one Rust grouping across bound numeric
 `sum`, `mean`, and `count` operations. Each int64 or float64 source is
 scanned once. Groups follow first appearance, including a null key.
 Integer sums are exact and float sums use one compensated accumulator
@@ -221,6 +222,11 @@ paths use eight independent accumulators and read validity bits directly.
 Portable Rust uses eight accumulators for dense data and one for nullable
 data, so rounding may vary across CPUs. If the kernel encounters nonfinite arithmetic or is unavailable,
 the existing NumPy and Python paths remain available.
+
+Even when every row belongs to one group, a grouped sum can differ from
+a Vector sum on the same machine. Combining eight partial sums rounds at
+different points than updating a single accumulator. Compensation reduces
+this error but can itself lose small terms.
 
 For high-accuracy summation, `v.math.fsum()` follows Python's
 `math.fsum` over the non-null values in input order, including its
