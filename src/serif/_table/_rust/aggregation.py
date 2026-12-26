@@ -1,4 +1,6 @@
 """Fused numeric reductions for native int64 grouping keys."""
+from array import array
+
 from ..._execution import DECLINED
 from ..._vector.storage import ArrayStorage
 from . import _rs, _USE_RUST
@@ -22,7 +24,7 @@ def _groups(keys):
     return DECLINED if groups is None else groups
 
 
-def grouped_numeric(keys, sources, *, need_sizes):
+def grouped_numeric(keys, sources, *, need_sizes, window=False):
     if any(not isinstance(s, ArrayStorage) or s._data.typecode not in ('q', 'd')
            for s in sources):
         return DECLINED
@@ -45,7 +47,14 @@ def grouped_numeric(keys, sources, *, need_sizes):
         if not hasattr(groups, 'sizes'):
             return DECLINED
         sizes = groups.sizes()
-    return groups, results, sizes
+    if not window:
+        return groups.first, results, sizes
+    # Share one packed index across all output columns, including nullable means.
+    if not hasattr(groups, 'write_ids'):
+        return DECLINED
+    ids = array('q', [0]) * len(keys[0])
+    groups.write_ids(ids)
+    return memoryview(ids), results, sizes
 
 
 def first_indices(keys):

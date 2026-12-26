@@ -1,5 +1,5 @@
 //! First-seen integer groups shared by multiple numeric reductions.
-use crate::buffers::{mask_bytes, read};
+use crate::buffers::{mask_bytes, read, write};
 use crate::float_sum::Sum;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
@@ -22,7 +22,6 @@ type Totals<T> = (Vec<T>, Vec<usize>);
 
 #[pyclass(frozen)]
 pub struct IntGroups {
-    #[pyo3(get)]
     ids: Vec<usize>,
     #[pyo3(get)]
     first: Vec<usize>,
@@ -45,6 +44,19 @@ impl IntGroups {
             .map(|c| read(c, "key"))
             .collect::<PyResult<Vec<_>>>()?;
         Ok(crate::keys::pack([&data]).map(|[keys]| Self::build(&keys, None)))
+    }
+
+    /// Export per-row group IDs into the same native int64 format as join gathers.
+    fn write_ids(&self, mut output: PyBuffer<i64>) -> PyResult<()> {
+        let out = write(&mut output, "group ids")?;
+        if out.len() != self.ids.len() {
+            return Err(PyValueError::new_err("group id output length mismatch"));
+        }
+        // Each id is bounded by the length of the input Python buffer.
+        for (slot, &id) in out.iter_mut().zip(&self.ids) {
+            *slot = id as i64;
+        }
+        Ok(())
     }
 
     fn sizes(&self) -> Vec<usize> {
