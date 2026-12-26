@@ -208,3 +208,44 @@ def test_window_broadcast_preserves_wide_integer_totals():
     t = Table({'k': [1, 2, 1], 'x': [2**62, 3, 2**62]})
     result = t.window('k', {'total': t.x.sum})
     assert list(result.total) == [2**63, 3, 2**63]
+
+
+@native
+@pytest.mark.parametrize('a,b', [
+    ([None, 0, None, 0, None, -1, -1], [0, None, 0, 0, None, 1, 1]),
+    (['', None, '', '猫', None, 'é', 'e\u0301'], [0, 0, 0, None, None, 1, 1]),
+    ([1, 2, 1, 2, 2, 1, 2], ['x', '', 'x', 'x', '', '\x00', None]),
+    (['', None, '', '猫', None, 'é', 'e\u0301'], ['x', 'x', 'x', '', None, '', '']),
+    ([None, -(2**63), None, 2**63 - 1, 0, 0, None], [0, 0, 1, 0, 1, 1, 0]),
+])
+def test_encoded_coordinates_match_python(monkeypatch, a, b):
+    t = Table({'a': a, 'b': b, 'x': [2, 1, None, 4, 3, 9, None]})
+    key = t['a', 'b']
+    reductions = {'s': t.x.sum, 'n': len, 'avg': t.x.mean}
+
+    def run():
+        return (t.aggregate(['a', 'b'], reductions),
+                t.window(['a', 'b'], reductions), key.unique())
+
+    with monkeypatch.context() as patch:
+        patch.setattr(rust, '_USE_RUST', False)
+        expected = run()
+    monkeypatch.setattr(grouping, 'build_partition_index', pytest.fail)
+    rows = list(zip(a, b, strict=True))
+    first = [rows.index(row) for row in dict.fromkeys(rows)]
+    assert rust.first_indices([c._storage for c in key.cols()]) == first
+    for result, reference in zip(run(), expected, strict=True):
+        assert result.column_names() == reference.column_names()
+        assert result.to_dict() == reference.to_dict()
+        assert [c.schema() for c in result.cols()] == [c.schema() for c in reference.cols()]
+
+
+@native
+def test_mixed_key_buffer_validation():
+    mixed = rust._rs.IntGroups.mixed
+    ints = (array('q', [0, 1]), None, None)
+    with pytest.raises(ValueError, match='offsets'):
+        mixed([ints, (None, (b'x', array('I', [0, 2, 1])), None)])
+    with pytest.raises(ValueError, match='validity'):
+        mixed([ints, (None, (b'x', array('I', [0, 0, 1])), b'')])
+    assert mixed([ints, (None, (b'x', array('I', [0, 1])), None)]) is None

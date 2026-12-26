@@ -63,6 +63,18 @@ use the general reader and never require a rewind.
   use the Python path so the diagnostic names the original tuple.
 
 ## Aggregations
+
+Rust can group composite keys made of native int64 and UTF-8 columns for
+numeric aggregations, windows and row deduplication. Dense integers keep
+their values. For each string or masked integer column, a temporary
+dictionary assigns codes to distinct known values and reserves zero
+for missing values. Thus two rows with keys `(None, 1)` group together
+but remain distinct from `("", 1)` and `(None, 2)`.
+
+The codes exist only during the operation. If the combined key range
+cannot fit in the checked encoding, Serif falls back to tuple keys.
+Joins keep their separate rule that missing keys never match.
+
 - `aggregate()`: O(n) partition build + O(groups × agg_cost)
 - `window()`: O(n) partition build + O(n) result expansion
 
