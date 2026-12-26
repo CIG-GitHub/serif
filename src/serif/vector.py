@@ -91,26 +91,24 @@ class Vector():
         return schema.kind.__name__, schema.nullable, decimal_parameters(self._storage), None
 
 
-    def __new__(cls, initial=(), dtype=None, name=None, **kwargs):
+    def __new__(cls, initial=(), dtype=None, name=None):
         """Choose the concrete Vector type or construct a Table from columns."""
         return _construction.new(
             cls,
             initial=initial,
             dtype=dtype,
             name=name,
-            **kwargs,
         )
 
 
 
-    def __init__(self, initial=(), dtype=None, name=None, **kwargs):
+    def __init__(self, initial=(), dtype=None, name=None):
         """Initialize values, optional schema and name. See Vector for examples."""
         return _construction.initialize(
             self,
             initial=initial,
             dtype=dtype,
             name=name,
-            **kwargs,
         )
 
 

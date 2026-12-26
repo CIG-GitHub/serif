@@ -103,7 +103,7 @@ def _pick_target_class(dtype):
     return Vector
 
 
-def new(cls, initial=(), dtype=None, name=None, **kwargs):
+def new(cls, initial=(), dtype=None, name=None):
     Vector = _vector_class()
 
     # Subclasses allocate normally; initialize() handles their state.
@@ -153,7 +153,7 @@ def new(cls, initial=(), dtype=None, name=None, **kwargs):
     return instance
 
 
-def initialize(vector, initial=(), dtype=None, name=None, **kwargs):
+def initialize(vector, initial=(), dtype=None, name=None):
     # new() fully initializes factory-created instances.
     if '_storage' in vector.__dict__:
         return

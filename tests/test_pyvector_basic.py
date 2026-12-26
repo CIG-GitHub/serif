@@ -113,7 +113,7 @@ class TestBooleanBehavior:
         assert len(v) > 0
         
     def test_nonempty_typed_vector_len_check(self):
-        v = Vector([0], dtype=int, typesafe=True)
+        v = Vector([0], dtype=int)
         assert len(v) > 0  # Even with 0, the vector itself has length
 
 
@@ -179,3 +179,11 @@ class TestCast:
 
 
 
+
+
+@pytest.mark.parametrize("keyword", ["dytpe", "typesafe"])
+def test_unknown_constructor_keyword_preserves_iterator(keyword):
+    values = iter([1, 2])
+    with pytest.raises(TypeError, match=keyword):
+        Vector(values, **{keyword: True})
+    assert list(values) == [1, 2]

@@ -63,7 +63,7 @@ class TestBooleanMasking:
     
     def test_getitem_boolean_mask(self):
         v = Vector([10, 20, 30, 40, 50])
-        mask = Vector([True, False, True, False, True], dtype=bool, typesafe=True)
+        mask = Vector([True, False, True, False, True], dtype=bool)
         result = v[mask]
         assert list(result) == [10, 30, 50]
     
@@ -103,7 +103,7 @@ class TestIntegerVectorIndexing:
     
     def test_getitem_integer_vector(self):
         v = Vector([10, 20, 30, 40, 50])
-        indices = Vector([0, 2, 4], dtype=int, typesafe=True)
+        indices = Vector([0, 2, 4], dtype=int)
         result = v[indices]
         assert list(result) == [10, 30, 50]
     
@@ -136,13 +136,13 @@ class TestIntegerVectorIndexing:
     
     def test_setitem_integer_vector_single_value(self):
         v = Vector([1, 2, 3, 4, 5])
-        indices = Vector([0, 2, 4], dtype=int, typesafe=True)
+        indices = Vector([0, 2, 4], dtype=int)
         v[indices] = 999
         assert list(v) == [999, 2, 999, 4, 999]
     
     def test_setitem_integer_vector_multiple_values(self):
         v = Vector([1, 2, 3, 4, 5])
-        indices = Vector([0, 2, 4], dtype=int, typesafe=True)
+        indices = Vector([0, 2, 4], dtype=int)
         v[indices] = [10, 30, 50]
         assert list(v) == [10, 2, 30, 4, 50]
 
