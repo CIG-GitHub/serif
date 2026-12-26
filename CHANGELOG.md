@@ -1,5 +1,45 @@
 # Changelog
 
+## 0.4.1 – 2026-12-26
+
+Serif 0.4.1 restores in-place Table appends, fixes construction and copy
+edge cases, and reduces the cost of grouping, editing and storing data.
+
+### Compatibility notes
+
+- `t >>= columns` and `t <<= rows` now mutate the Table. Other references
+  to `t` see the changes, and frozen Tables reject both operations. To keep
+  the original Table unchanged, use `t = t >> columns` or `t = t << rows`.
+  Previously captured columns and rows remain stable snapshots.
+- `Vector(...)` raises `TypeError` for unexpected keywords. Remove any
+  previously ignored `typesafe=True` argument and use `dtype=int` or an
+  explicit `Schema` to specify the desired type and nullability.
+- `Vector.filled(None, n, typesafe=True)` raises `SerifTypeError` for
+  positive lengths. Omit `typesafe=True` to create a nullable Vector.
+  Zero-length fills remain valid.
+- `Table().copy()` now returns a Table with shape `(0, 0)`. Use `Vector()`
+  for an empty one-dimensional result.
+
+### Performance
+
+- Rust accelerates joins on compatible composite integer keys, grouped
+  numeric reductions, window broadcasts and `Table.unique()`. Grouping
+  and deduplication also support composite keys with nullable integers
+  and UTF-8 strings. Null keys still group together and never match in joins.
+- Compatible numeric, Boolean and temporal edits copy typed buffers
+  directly, avoiding conversion of unchanged values to Python objects.
+- Categorical codes use one byte per value for up to 256 labels and two
+  for up to 65,536. Larger category lists use four or eight bytes.
+- Faster CSV ingestion preserves whole-column inference. String operations
+  include faster prefix and suffix checks, literal splitting and ASCII
+  case conversion.
+
+### Documentation
+
+- Documented the [recursive Vector and Table algebra](docs/invariants.md#recursive-algebra)
+  and how to use [high-accuracy sums](docs/reference/numeric.md#choosing-a-sum)
+  with groups and windows.
+
 ## 0.4.0 – 2026-12-24
 
 Serif now catches ambiguous column references, conflicting edits and
