@@ -13,14 +13,11 @@ A storage backend must provide:
     take(indices)      — new storage gathering the given positions, in order
     to_tuple()         — materialize as a tuple (None at null positions)
 
-The protocol is read-only: mutation happens by REBUILDING storage
-(Vector.__setitem__ materializes, edits, and re-wraps), never in place.
-The ONE exception is a batch() scope: entering it calls private_copy()
-(buffers duplicated, so nothing else shares them), after which
-write_inplace() may land point writes directly. Backends without those
-two methods simply keep rebuilding — write_inplace returning False (or
-being absent) DECLINES to the rebuild path, whose behavior is the
-specification.
+Published storage is read-only outside a batch. An ordinary write can
+stage validated updates on a private_copy() and publish the new storage
+only after write_inplace() succeeds. A batch detaches buffers on entry
+and can reuse them across writes. Unsupported updates or storage backends
+fall back to rebuilding from values.
 
 Base-class code (Vector and friends) must go through this protocol.
 Reaching into a backend's internals (_data, _mask, _buf, _offsets) is
