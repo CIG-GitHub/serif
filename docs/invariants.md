@@ -44,11 +44,39 @@ Python arithmetic and floating-point reductions retain their own rounding
 rules. Batch edits retain their documented partial progress.
 
 ## 2. A Table is a list of column vectors
-A table is:
-- a list of equal-length Vectors  
-- each vector is a column  
-- row-major access is derived, not stored  
-- nested tables are never allowed
+A Table is a Vector of equal-length column Vectors. Each column has its
+own schema and storage. Nested Tables are unsupported.
+
+### Recursive algebra
+
+For a Table `t` of shape `(r, c)`, `t.cols()` yields `c` Vectors of length
+`r`. The Python sequence interface traverses the other axis. `len(t)` is
+`r`, iteration yields rows, and integer subscription selects a row.
+For a valid row position `i`, reading `t[i]` gives the same values in the
+same order as reading position `i` from each column.
+
+For operations defined on all the participating columns, the following
+relationships hold.
+
+- **Pointwise operations preserve shape.** Applying a scalar operation
+  such as `t + 2` gives the values and schemas of applying it to each
+  column independently. For two equally shaped Tables, pointwise binary
+  operations pair corresponding columns by position.
+- **Column reductions consume the innermost dimension.** A Vector sum
+  produces a scalar. A Table sum produces a Vector of shape `(c,)` with
+  the column totals in order, subject to ordinary Vector type inference
+  and the [floating-point policy](#15-floating-point-reductions).
+- **Row selection commutes with pointwise computation** when both orders
+  are defined. For a fixed compatible Boolean mask `m`, `(t + 2)[m]` and
+  `t[m] + 2` have the same shape and values. A reduction can depend on
+  every selected row, so this rule does not extend to reductions.
+- **Empty dimensions retain their meaning.** Copying a Table of shape
+  `(0, c)` preserves its shape, including when `c` is zero. Counting
+  known values produces one zero per column. With zero columns, the
+  result is a one-dimensional empty Vector.
+
+The [conformance tests](../tests/test_recursive_algebra.py) exercise these
+relationships with the same expectations across execution backends.
 
 ## 3. Filtering is done via boolean masks
 No string queries.  

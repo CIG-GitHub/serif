@@ -8,7 +8,8 @@ Serif is typed vectors and tables for Python, built around two promises: touchin
 
 Values stay Python values — `int`, `float`, `str`, `date`, `None` — so there is nothing to convert, unwrap, or remember. And serif does not silently coerce, mutate, or guess. When an operation has no clear meaning, it raises.
 
-Vector provides the foundation. Table is the primary interface for exploration, modeling, and analysis.
+A Table is a Vector of equal-length column Vectors. You can read it row by row
+and compute with it column by column.
 
 ## 30-Second Example
 
@@ -36,6 +37,28 @@ print(t)
 
 # 3×4 table <int, float>
 ```
+
+## One rule for Vectors and Tables
+
+A pointwise operation keeps the shape of its input. A reduction such as
+`sum()` consumes the innermost dimension. On a Table, that dimension runs
+down each column.
+
+```python
+from serif import Table
+
+t = Table({"x": [1, 3, 5], "y": [2, 4, 6]})
+
+assert list(t[1]) == [3, 4]           # Read the second row
+assert (t + 1).shape == (3, 2)        # Transform every value
+assert list(t.sum()) == [9, 12]       # One total per column
+assert t.sum().sum() == 21            # Reduce the resulting Vector
+```
+
+Each column owns its type and can use specialized storage. That lets Serif
+speed up a Vector operation and reuse it across a Table. See the
+[design invariants](docs/invariants.md#recursive-algebra) for the rules
+that also apply when a dimension is empty.
 
 ## Installation
 
