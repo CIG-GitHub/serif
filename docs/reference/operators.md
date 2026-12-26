@@ -58,8 +58,10 @@ Write to a standalone vector via `v[i] = value`. Write to a table via
 `t[i, "x"] = value`, `t[mask, "x"] = value` or `t.x = replacement`.
 Writing to the read-out column with `t.x[i] = value` raises.
 
-Augmented assignment writes the expression result back to the target.
-A local name is rebound. An attribute target calls the table's setter.
+On a Table, `>>=` appends columns and `<<=` appends rows in place.
+All aliases see the change. Use `t = t >> other` or `t = t << other` to
+bind a new Table and leave the original alone. Arithmetic assignment
+to a column like `t.x += 1` calls the table's setter.
 
 ```python
 from serif import Table
@@ -67,13 +69,16 @@ from serif import Table
 t = Table({"x": [1, 2]})
 original = t
 t >>= {"y": t.x * 10}
-assert original.column_names() == ["x"]
+assert t is original
+assert original.column_names() == ["x", "y"]
+t <<= Table({"x": [3], "y": [30]})
+assert len(original) == 3
 
 same_table = t
 previous = t.x
 t.x += 1
-assert list(same_table.x) == [2, 3]
-assert list(previous) == [1, 2]
+assert list(same_table.x) == [2, 3, 4]
+assert list(previous) == [1, 2, 3]
 ```
 
 See [mutation](../mutation.md) for batch writes and frozen objects.

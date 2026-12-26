@@ -419,10 +419,18 @@ class Table(Vector):
         """Return a new Table with columns appended from a dict, Vector or Table.
 
         For example, t >> {"total": t.price * t.qty} leaves t unchanged.
-        The spelling t >>= other rebinds t to the result.
+        Use t >>= other to append columns in place.
         """
         return _columns.compose(self, other)
 
+
+    def __irshift__(self, other):
+        """Append columns in place, preserving the identity of this Table."""
+        return _mutation.compose_in_place(self, other, _columns.compose)
+
+    def __ilshift__(self, other):
+        """Append rows in place, pairing columns by position."""
+        return _mutation.compose_in_place(self, other, _rows.concatenate)
 
     def __lshift__(self, other):
         """Append rows in a new Table, pairing columns by position."""

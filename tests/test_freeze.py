@@ -6,7 +6,7 @@ freeze(): a one-way promise that an object never changes in place again.
   frozen object raises SerifTypeError, and the message names the fix:
   a private copy.
 - Anything derived (copies, selections, compositions, results) is a new,
-  unfrozen object. `>>=` rebinds the name to a new table, as with tuples.
+  unfrozen object. Augmented Table shifts require a mutable owner.
 - Freezing is ownership, not a separate flag: a frozen object's owner is
   the permanent FROZEN sentinel, and a column of a frozen table reports
   frozen through its owning table.
@@ -219,14 +219,15 @@ def test_copy_is_the_escape_hatch():
     assert t.frozen
 
 
-def test_shift_assign_rebinds_instead_of_mutating():
+def test_frozen_table_rejects_augmented_shifts_but_allows_composition():
     t = make_table().freeze()
-    shared = t
-    t >>= {'b': t.a * 2}
-    assert t is not shared
-    assert not t.frozen
-    assert shared.frozen
-    assert shared.column_names() == ['a', 'f', 's']
+    with pytest.raises(SerifTypeError, match="frozen"):
+        t >>= {'b': t.a * 2}
+    with pytest.raises(SerifTypeError, match="frozen"):
+        t <<= t
+    assert t.frozen
+    assert not (t >> {'b': t.a * 2}).frozen
+    assert not (t << t).frozen
 
 
 def test_column_read_out_of_frozen_table_copies_to_a_mutable_vector():

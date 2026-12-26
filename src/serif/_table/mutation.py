@@ -24,6 +24,26 @@ def _table_class():
     return Table
 
 
+def compose_in_place(table, other, compose):
+    """Validate the whole result before publishing it to existing aliases."""
+    require_unfrozen(table)
+    result = compose(table, other)
+    if not isinstance(result, _table_class()):
+        # Vector inference cannot infer rank from two zero-column Tables.
+        if isinstance(other, _table_class()) and not result._storage:
+            return table
+        raise SerifTypeError("Cannot append a scalar as a Table column.")
+
+    # An input iterator may have frozen the target during construction.
+    require_unfrozen(table)
+    _columns.adopt_columns(table, result._storage)
+    table._storage = result._storage
+    table._length = result._length
+    table._column_map = result._column_map
+    table._warned_collisions.update(result._warned_collisions)
+    return table
+
+
 def _is_column_name_sequence(key):
     return (
         isinstance(key, (list, tuple))
