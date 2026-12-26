@@ -168,3 +168,43 @@ def test_unique_first_indices(data):
     assert result._name == 'source'
     expected = {'a': [None, 0, -1]} if len(data) == 1 else {'a': [-1, 0, -1], 'b': [2, 2, 3]}
     assert result.to_dict() == expected
+
+
+@native
+def test_window_ids_validate_buffer_and_preserve_first_seen_order():
+    groups = rust._rs.IntGroups(array('q', [9, -1, 9, 3, -1]))
+    ids = array('q', [0]) * 5
+    groups.write_ids(ids)
+    assert list(ids) == [0, 1, 0, 2, 1]
+    with pytest.raises(ValueError, match="length mismatch"):
+        groups.write_ids(array('q', [0]))
+
+
+@native
+def test_window_reuses_packed_ids_across_outputs(monkeypatch):
+    from serif._table import aggregation
+
+    t = Table({'k': [None, 1, None, 1], 'x': [2.5, None, 4.5, None]})
+    gather = aggregation.take_pad_storage
+    seen = []
+
+    def record(storage, indices):
+        seen.append(indices)
+        return gather(storage, indices)
+
+    monkeypatch.setattr(aggregation, 'take_pad_storage', record)
+    result = t.window('k', {'s': t.x.sum, 'm': t.x.mean, 'n': t.x.count})
+    assert result.to_dict() == {
+        'k': [None, 1, None, 1], 's': [7., 0., 7., 0.],
+        'm': [3.5, None, 3.5, None], 'n': [2, 0, 2, 0],
+    }
+    assert len(seen) == 3
+    assert isinstance(seen[0], memoryview) and seen[0].format == 'q'
+    assert seen[0] is seen[1] is seen[2]
+
+
+@native
+def test_window_broadcast_preserves_wide_integer_totals():
+    t = Table({'k': [1, 2, 1], 'x': [2**62, 3, 2**62]})
+    result = t.window('k', {'total': t.x.sum})
+    assert list(result.total) == [2**63, 3, 2**63]

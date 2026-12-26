@@ -1,7 +1,7 @@
 """Table aggregation orchestration and result construction."""
 
 from .._execution import DECLINED
-from .._vector.selection import take_storage
+from .._vector.selection import take_pad_storage, take_storage
 from .._vector.storage import storage_from_dense_numeric
 from .._vector import Schema
 from .._validation import require_table_shape
@@ -51,18 +51,16 @@ def _grouped_numeric(keys, key_names, reductions, nrows, *, window=False):
             sources.append(storage)
         outputs.append((name, method, slot))
 
-    result = _dispatch.grouped_numeric([k._storage for k in keys], sources, need_sizes=need_sizes)
+    result = _dispatch.grouped_numeric(
+        [k._storage for k in keys], sources, need_sizes=need_sizes, window=window,
+    )
     if result is DECLINED:
         return DECLINED
-    groups, results, sizes = result
+    indices, results, sizes = result
     if window:
-        ids = getattr(groups, 'ids', None)
-        if ids is None:
-            return DECLINED
         columns = [k.copy(name=name) for k, name in zip(keys, key_names, strict=True)]
     else:
-        first = groups.first
-        columns = [key._clone(take_storage(key._storage, first), name=name)
+        columns = [key._clone(take_storage(key._storage, indices), name=name)
                    for key, name in zip(keys, key_names, strict=True)]
     for name, method, slot in outputs:
         if method == 'len':
@@ -80,7 +78,7 @@ def _grouped_numeric(keys, key_names, reductions, nrows, *, window=False):
     if window:
         for i in range(len(keys), len(columns)):
             column = columns[i]
-            columns[i] = column._clone(take_storage(column._storage, ids))
+            columns[i] = column._clone(take_pad_storage(column._storage, indices))
     return columns
 
 
