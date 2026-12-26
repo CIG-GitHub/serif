@@ -13,6 +13,7 @@ Properties:
 """
 
 from __future__ import annotations
+from array import array
 from collections.abc import Iterable
 from itertools import chain
 
@@ -31,11 +32,21 @@ import operator as _op
 _ORDERING_OPS = frozenset({_op.lt, _op.le, _op.gt, _op.ge})
 
 
+def _code_type(category_count):
+    """Size zero-based codes for the full category order, including unused labels."""
+    # Nulls have a separate validity bit, so every unsigned code is available.
+    for code in ('B', 'H', 'I'):
+        if category_count <= 1 << (8 * array(code).itemsize):
+            return code
+    # A Python tuple cannot have more than sys.maxsize entries.
+    return 'q'
+
+
 class _Category(Vector):
     """String vector with a fixed, ordered category list."""
 
     _categories: tuple  # ordered category strings
-    _code_storage: ArrayStorage  # int codes; -1 sentinel is masked by BitMask
+    _code_storage: ArrayStorage  # zero-based codes with independent validity bits
 
     # Override _ndims from parent
     _ndims = 1
@@ -115,7 +126,7 @@ class _Category(Vector):
 
         code_storage = ArrayStorage.from_iterable(
             encoded_values(),
-            typecode='q',
+            typecode=_code_type(len(cat_tuple)),
             nullable=True,
         )
 

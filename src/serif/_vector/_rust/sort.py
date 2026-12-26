@@ -13,8 +13,12 @@ from ..storage import BoolStorage
 from ..storage import sort_key_storage
 
 
-_ARRAY_KINDS = {'q': 0, 'd': 1, 'i': 3}
-_BOOL = 2
+_UINT8 = 2  # Booleans and one-byte category codes share the byte kernel.
+_ARRAY_KINDS = {
+    'q': 0, 'd': 1, 'i': 3, 'B': _UINT8,
+    'H': getattr(_rs, 'SORT_UINT16', None),
+    'I': getattr(_rs, 'SORT_UINT32', None),
+}
 
 
 def _key(storage):
@@ -26,7 +30,7 @@ def _key(storage):
             return None
         values = storage._data
     elif isinstance(storage, BoolStorage):
-        kind, values = _BOOL, storage._data
+        kind, values = _UINT8, storage._data
     else:
         return None
     mask = storage._mask

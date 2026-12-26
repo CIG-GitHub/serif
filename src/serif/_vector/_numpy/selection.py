@@ -16,6 +16,8 @@ from ..storage import StringStorage
 from ..storage import _TemporalStorage
 
 
+# Unsigned category codes support gathering without enabling numeric operators.
+_GATHER_DTYPES = {**NP_DTYPES, 'B': 'uint8', 'H': 'uint16', 'I': 'uint32'}
 _JOIN_SPAN_BYTES = 32
 _U32_MAX = 0xFFFFFFFF
 
@@ -52,7 +54,7 @@ def _gather(storage, indexer, source_length, pad=None):
         return type(storage)(gathered._data, gathered._mask)
 
     if isinstance(storage, ArrayStorage):
-        numpy_dtype = NP_DTYPES.get(storage._data.typecode)
+        numpy_dtype = _GATHER_DTYPES.get(storage._data.typecode)
         if numpy_dtype is None:
             return DECLINED
         values = _np.frombuffer(storage._data, dtype=numpy_dtype)

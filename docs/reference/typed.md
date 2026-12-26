@@ -46,6 +46,12 @@ string. `after` and `before_last` return an empty string.
 order is first appearance of known strings. An explicit sequence must
 contain each observed string and cannot contain duplicates or `None`.
 
+Serif sizes the integer codes to the full category list, including unused
+labels. Up to 256 categories use one byte per value and up to 65,536 use
+two. Larger lists use four or eight bytes. Nulls use a separate validity
+bitmap. Changing the category list can change the code width without
+changing the decoded values.
+
 | Expression | Result |
 |---|---|
 | `c.categories` | Ordered tuple of labels |

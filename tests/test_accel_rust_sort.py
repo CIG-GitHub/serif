@@ -257,3 +257,13 @@ def test_off_switch_declines(monkeypatch):
     storage = Vector([2, 1])._storage
     monkeypatch.setattr(rust_sort, '_USE_RUST', False)
     assert rust_sort.sort_indices([storage], [False], True) is DECLINED
+
+
+@pytest.mark.parametrize('count', [256, 65536, 65537])
+def test_unsigned_category_sort_preserves_high_codes(count, monkeypatch, engaged):
+    labels = [str(i) for i in range(count)]
+    values = [labels[-1], None, '0', labels[-2], labels[-1]]
+    t = Table({'c': Vector(values).categorize(labels), 'row': list(range(5))})
+    _conform(lambda: t.sort_by('c'), monkeypatch)
+    _conform(lambda: t.sort_by('c', reverse=True, na_last=False), monkeypatch)
+    assert engaged == [True, True]

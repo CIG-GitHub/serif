@@ -21,16 +21,20 @@ use crate::buffers::{mask_bytes, read};
 
 const INT64: u8 = 0;
 const FLOAT64: u8 = 1;
-const BOOL: u8 = 2;
+const UINT8: u8 = 2;
 const INT32: u8 = 3;
+pub(crate) const UINT16: u8 = 4;
+pub(crate) const UINT32: u8 = 5;
 
 const SIGN: u64 = 1 << 63;
 
 enum Values<'a> {
     Int(&'a [i64]),
     Float(&'a [f64]),
-    Bool(&'a [u8]),
+    UInt8(&'a [u8]),
     Int32(&'a [i32]),
+    UInt16(&'a [u16]),
+    UInt32(&'a [u32]),
 }
 
 struct Key<'a> {
@@ -56,7 +60,9 @@ impl Key<'_> {
             // Sign-extended to i64 first; the shift by the smallest code
             // in sort_by_key then skips the high bytes that never vary.
             Values::Int32(values) => (values[row] as i64 as u64) ^ SIGN,
-            Values::Bool(values) => values[row] as u64,
+            Values::UInt16(values) => values[row] as u64,
+            Values::UInt32(values) => values[row] as u64,
+            Values::UInt8(values) => values[row] as u64,
             Values::Float(values) => {
                 let value = values[row];
                 if value.is_nan() {
@@ -176,8 +182,8 @@ fn checked<T>(values: &[T], n: usize) -> PyResult<&[T]> {
 
 /// Stable argsort over one or more keys, Python's sort semantics.
 ///
-/// `kinds[i]` is 0 int64 (array 'q'), 1 float64 (array 'd'), 2 bool (one
-/// 0/1 byte per lane) or 3 int32 (array 'i', e.g. date32 day ticks);
+/// `kinds[i]` is 0 int64, 1 float64, 2 uint8 (including booleans),
+/// 3 int32, 4 uint16 or 5 uint32.
 /// `masks[i]` is an Arrow validity bitmap or None.
 /// Returns the permutation as native int64 bytes, or None to decline.
 #[pyfunction]
@@ -202,27 +208,34 @@ pub fn argsort<'py>(
 
     let mut ints = Vec::new();
     let mut floats = Vec::new();
-    let mut bools = Vec::new();
+    let mut bytes = Vec::new();
     let mut int32s = Vec::new();
+    let mut shorts = Vec::new();
+    let mut words = Vec::new();
     for (&kind, value) in kinds.iter().zip(&values) {
         match kind {
             INT64 => ints.push(PyBuffer::<i64>::get(value)?),
             FLOAT64 => floats.push(PyBuffer::<f64>::get(value)?),
-            BOOL => bools.push(PyBuffer::<u8>::get(value)?),
+            UINT16 => shorts.push(PyBuffer::<u16>::get(value)?),
+            UINT32 => words.push(PyBuffer::<u32>::get(value)?),
+            UINT8 => bytes.push(PyBuffer::<u8>::get(value)?),
             INT32 => int32s.push(PyBuffer::<i32>::get(value)?),
             _ => return Err(PyValueError::new_err(format!("unknown sort kind {kind}"))),
         }
     }
-    let (mut ints, mut floats, mut bools, mut int32s) =
-        (ints.iter(), floats.iter(), bools.iter(), int32s.iter());
+    let (mut ints, mut floats, mut bytes, mut int32s) =
+        (ints.iter(), floats.iter(), bytes.iter(), int32s.iter());
 
+    let (mut shorts, mut words) = (shorts.iter(), words.iter());
     let mut keys = Vec::with_capacity(kinds.len());
     for ((&kind, mask), &reverse) in kinds.iter().zip(&masks).zip(&reverse) {
         let values = match kind {
             INT64 => Values::Int(checked(read(ints.next().unwrap(), "values")?, n)?),
             FLOAT64 => Values::Float(checked(read(floats.next().unwrap(), "values")?, n)?),
             INT32 => Values::Int32(checked(read(int32s.next().unwrap(), "values")?, n)?),
-            _ => Values::Bool(checked(read(bools.next().unwrap(), "values")?, n)?),
+            UINT16 => Values::UInt16(checked(read(shorts.next().unwrap(), "values")?, n)?),
+            UINT32 => Values::UInt32(checked(read(words.next().unwrap(), "values")?, n)?),
+            _ => Values::UInt8(checked(read(bytes.next().unwrap(), "values")?, n)?),
         };
         let valid = match mask {
             None => None,
