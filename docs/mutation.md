@@ -15,9 +15,10 @@ cannot be allowed.
 
 ## What works
 
-Everyday edits are one line, no ceremony. Each statement rebuilds the
-target column once (O(n)) — nothing is ever written into a buffer that
-anything else can see:
+Each ordinary edit replaces the target column in O(n) time. For compatible
+numeric, Boolean and temporal edits, Serif copies the typed buffers and
+writes the validated changes into the copy. Other edits can rebuild the
+column from values. Existing snapshots retain the original storage.
 
 ```python
 t[t.v == 'old', 'v'] = 'new'      # conditional update

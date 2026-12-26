@@ -15,6 +15,7 @@ from ..errors import SerifValueError
 from .dtype import Schema
 from .dtype import infer_dtype
 from .dtype import validate_scalar
+from .storage import private_storage
 from .storage import storage_from_known_iterable
 
 
@@ -311,20 +312,19 @@ def setitem_impl(vector, key, value):
             for index, new_value in updates
         ]
 
-    # The active batch token is granted only after buffers are privatized.
-    # Every other write rebuilds storage.
-    if (
-        _is_editable(vector)
-        and validated_updates
-        and (
-            vector._dtype is None
-            or target_dtype.kind is vector._dtype.kind
-        )
+    # A batch already owns its buffers. Outside a batch, stage writes on
+    # a detached copy so aliases to the previous storage remain snapshots.
+    if validated_updates and (
+        vector._dtype is None or target_dtype.kind is vector._dtype.kind
     ):
-        write = getattr(vector._storage, 'write_inplace', None)
-        if write is not None and write(validated_updates):
-            vector._dtype = target_dtype
-            return
+        editable = _is_editable(vector)
+        storage = underlying if editable else private_storage(underlying)
+        if editable or storage is not underlying:
+            write = getattr(storage, 'write_inplace', None)
+            if write is not None and write(validated_updates):
+                vector._storage = storage
+                vector._dtype = target_dtype
+                return
 
     data = list(underlying)
     for index, new_value in validated_updates:
