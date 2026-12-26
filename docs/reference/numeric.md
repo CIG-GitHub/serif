@@ -36,6 +36,38 @@ assert v.math.hypot() == 5.0
 assert list(v.math.pow(2)) == [9.0, None, 16.0]
 ```
 
+### Choosing a sum
+
+Use `sum()` for exact integer totals and routine floating-point work.
+For floating-point data with large cancelling terms, choose
+`v.math.fsum()`. It follows Python's `math.fsum` on known values in
+input order. This can cost more time, particularly for grouped results.
+Converting large integers to floating point can lose precision.
+
+Pass the bound method without parentheses to reuse that choice for a
+whole table, individual groups or a window.
+
+```python
+from serif import Table
+
+t = Table({"key": [7, 2, 7, 7], "x": [1e16, None, 1.0, -1e16]})
+totals = {"total": t.x.math.fsum}
+
+assert t.x.math.fsum() == 1.0
+assert list(t.aggregate(totals).total) == [1.0]
+assert list(t.aggregate("key", totals).total) == [1.0, 0.0]
+assert list(t.window("key", totals).total) == [1.0, 0.0, 1.0, 1.0]
+```
+
+The all-missing group contributes the empty sum, `0.0`. Opposite infinities
+in one group raise `ValueError`. To sum every numeric column of a numeric
+Table independently, use `[col.math.fsum() for col in t.cols()]`.
+
+For reproducible comparisons, keep the input order and Python platform
+fixed. Serif preserves Python's `math.fsum` behavior across accelerators.
+Python itself documents [occasional differences in the last bit](https://docs.python.org/3/library/math.html#math.fsum)
+on some platforms.
+
 ## Elementwise math
 
 Call these as `v.math.sqrt()`, `v.math.log(10)` and so on. The receiver
