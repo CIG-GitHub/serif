@@ -1124,7 +1124,10 @@ def concatenate_storages(storages):
     if all(isinstance(storage, ArrayStorage) for storage in storages):
         data = array(first._data.typecode)
         for storage in storages:
-            data.extend(storage._data)
+            # Older pickled categories use signed 64-bit codes. array.extend
+            # requires matching typecodes even when every value fits.
+            values = storage._data
+            data.extend(values if values.typecode == data.typecode else iter(values))
         return ArrayStorage(data, _concatenate_masks(storages))
 
     if all(isinstance(storage, BoolStorage) for storage in storages):

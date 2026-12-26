@@ -502,3 +502,47 @@ class TestCategoricalSchema:
         v = Vector(['s', 'm', 'l'], name='size')
         c = v.categorize(SIZES)
         assert c.vector_name == 'size'
+
+
+@pytest.mark.parametrize('count, width', [(256, 1), (257, 2), (65536, 2), (65537, 4)])
+def test_category_code_width_and_highest_code(count, width):
+    labels = [str(i) for i in range(count)]
+    last = labels[-1]
+    c = Vector([last, None, '0']).categorize(labels)
+    assert c._code_storage._data.itemsize == width
+    assert list(c._code_storage) == [count - 1, None, 0]
+    assert list(c.sort_by()) == ['0', last, None]
+    selected = c[Vector([True, True, False])]
+    assert list(selected) == [last, None]
+    assert selected._code_storage._data.itemsize == width
+    assert list(c << selected) == [last, None, '0', last, None]
+
+
+def test_category_width_tracks_unused_labels_and_recoding():
+    labels = [str(i) for i in range(257)]
+    small = Vector(['0', None]).categorize()
+    wide = small.set_categories(labels)
+    assert wide._code_storage._data.itemsize == 2
+    wide[1] = '256'
+    narrow = wide.set_categories(['256', '0'])
+    assert narrow._code_storage._data.itemsize == 1
+    assert list(narrow._code_storage) == [1, 0]
+    assert list(narrow) == list(wide) == ['0', '256']
+    assert list(small) == ['0', None]
+
+
+def test_append_legacy_int64_codes_in_either_order():
+    from serif._vector.storage import ArrayStorage
+
+    codes = ArrayStorage.from_iterable([None, 1], typecode='q', nullable=True)
+    legacy = _Category(codes, ('x', 'y'), nullable=True)
+    compact = Vector(['x']).categorize(['x', 'y'])
+    assert list(compact << legacy) == ['x', None, 'y']
+    assert list(legacy << compact) == [None, 'y', 'x']
+
+
+def test_code_width_beyond_uint32_without_allocating_labels():
+    from serif._vector.categorical import _code_type
+
+    assert _code_type(2**32) == 'I'
+    assert _code_type(2**32 + 1) == 'q'
