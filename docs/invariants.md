@@ -179,8 +179,8 @@ retains its declared column with an unresolved schema instead of dropping it.
 
 ## 15. Floating-point reductions
 
-With one native int64 key (including nullable keys) or multiple unmasked
-int64 keys whose combined range fits the checked encoding,
+With one native int64 key (including nullable keys) or a composite key of
+int64 and/or UTF-8 columns that fits the checked encoding,
 `Table.aggregate()` and `Table.window()` can share one Rust grouping across bound numeric
 `sum`, `mean`, and `count` operations. Each int64 or float64 source is
 scanned once. Groups follow first appearance, including a null key.

@@ -4,7 +4,9 @@ use crate::float_sum::Sum;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::hash::Hash;
 
 fn validity(buffer: Option<&PyBuffer<u8>>, n: usize) -> PyResult<Option<&[u8]>> {
     let mask = buffer.map(|b| read(b, "validity")).transpose()?;
@@ -16,6 +18,58 @@ fn validity(buffer: Option<&PyBuffer<u8>>, n: usize) -> PyResult<Option<&[u8]>> 
 
 fn valid(mask: Option<&[u8]>, i: usize) -> bool {
     mask.is_none_or(|m| m[i / 8] & (1 << (i % 8)) != 0)
+}
+
+// A coordinate is either int64 values or UTF-8 bytes with uint32 offsets.
+// The optional validity bitmap applies independently to each coordinate.
+type Coordinate = (
+    Option<PyBuffer<i64>>,
+    Option<(PyBuffer<u8>, PyBuffer<u32>)>,
+    Option<PyBuffer<u8>>,
+);
+
+fn dictionary<T: Eq + Hash>(values: impl Iterator<Item = T>, mask: Option<&[u8]>) -> Vec<i64> {
+    let mut codes = HashMap::new();
+    values
+        .enumerate()
+        .map(|(i, value)| {
+            if !valid(mask, i) {
+                return 0;
+            }
+            // Reserve zero for null, including when the column contains empty strings.
+            let next = codes.len() as i64 + 1;
+            *codes.entry(value).or_insert(next)
+        })
+        .collect()
+}
+
+fn coordinate((ints, strings, mask): &Coordinate) -> PyResult<Cow<'_, [i64]>> {
+    match (ints, strings) {
+        (Some(values), None) => {
+            let data = read(values, "key")?;
+            let bits = validity(mask.as_ref(), data.len())?;
+            if bits.is_none() {
+                return Ok(Cow::Borrowed(data));
+            }
+            Ok(Cow::Owned(dictionary(data.iter().copied(), bits)))
+        }
+        (None, Some((bytes, offsets))) => {
+            let data = read(bytes, "string data")?;
+            let offsets = read(offsets, "offsets")?;
+            if offsets.first() != Some(&0)
+                || offsets.last().copied().map(|v| v as usize) != Some(data.len())
+                || offsets.windows(2).any(|p| p[0] > p[1])
+            {
+                return Err(PyValueError::new_err("invalid string key offsets"));
+            }
+            let bits = validity(mask.as_ref(), offsets.len() - 1)?;
+            let values = offsets
+                .windows(2)
+                .map(|p| &data[p[0] as usize..p[1] as usize]);
+            Ok(Cow::Owned(dictionary(values, bits)))
+        }
+        _ => Err(PyValueError::new_err("expected one key representation")),
+    }
 }
 
 type Totals<T> = (Vec<T>, Vec<usize>);
@@ -43,6 +97,16 @@ impl IntGroups {
             .iter()
             .map(|c| read(c, "key"))
             .collect::<PyResult<Vec<_>>>()?;
+        Ok(crate::keys::pack([&data]).map(|[keys]| Self::build(&keys, None)))
+    }
+
+    #[staticmethod]
+    fn mixed(columns: Vec<Coordinate>) -> PyResult<Option<Self>> {
+        let encoded = columns
+            .iter()
+            .map(coordinate)
+            .collect::<PyResult<Vec<_>>>()?;
+        let data: Vec<&[i64]> = encoded.iter().map(|c| c.as_ref()).collect();
         Ok(crate::keys::pack([&data]).map(|[keys]| Self::build(&keys, None)))
     }
 

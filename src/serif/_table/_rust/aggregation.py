@@ -1,8 +1,8 @@
-"""Fused numeric reductions for native int64 grouping keys."""
+"""Fused numeric reductions for native integer and composite grouping keys."""
 from array import array
 
 from ..._execution import DECLINED
-from ..._vector.storage import ArrayStorage
+from ..._vector.storage import ArrayStorage, StringStorage
 from . import _rs, _USE_RUST
 
 
@@ -13,14 +13,26 @@ def _mask(storage):
 def _groups(keys):
     if not _USE_RUST or not hasattr(_rs, 'IntGroups'):
         return DECLINED
-    if not keys or any(not isinstance(k, ArrayStorage) or k._data.typecode != 'q'
-                       for k in keys):
+    if not keys:
         return DECLINED
-    if len(keys) == 1:
-        return _rs.IntGroups(keys[0]._data, _mask(keys[0]))
-    if any(k._mask is not None for k in keys) or not hasattr(_rs.IntGroups, 'composite'):
+    if all(isinstance(k, ArrayStorage) and k._data.typecode == 'q' for k in keys):
+        if len(keys) == 1:
+            return _rs.IntGroups(keys[0]._data, _mask(keys[0]))
+        if all(k._mask is None for k in keys) and hasattr(_rs.IntGroups, 'composite'):
+            groups = _rs.IntGroups.composite([k._data for k in keys])
+            return DECLINED if groups is None else groups
+
+    if len(keys) < 2 or not hasattr(_rs.IntGroups, 'mixed'):
         return DECLINED
-    groups = _rs.IntGroups.composite([k._data for k in keys])
+    columns = []
+    for key in keys:
+        if isinstance(key, StringStorage):
+            columns.append((None, (key._buf, key._offsets), _mask(key)))
+        elif isinstance(key, ArrayStorage) and key._data.typecode == 'q':
+            columns.append((key._data, None, _mask(key)))
+        else:
+            return DECLINED
+    groups = _rs.IntGroups.mixed(columns)
     return DECLINED if groups is None else groups
 
 
