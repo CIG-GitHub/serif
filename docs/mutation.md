@@ -169,13 +169,14 @@ only ever be used to do the wrong thing.
 
 Freezing changes nothing else. Reads, math, selections, joins and
 aggregations work as before, and everything they return is a new,
-unfrozen value. Augmented shifts rebind rather than mutate, exactly as
-with a tuple:
+unfrozen value. Table shifts with assignment (`>>=` and `<<=`) mutate the
+existing Table, so a frozen Table rejects both with `SerifTypeError`.
+Use plain shifts to build a new Table from a frozen source.
 
 ```python
 shared = t.freeze()
-t >>= {'w': t.v * 2}              # t is now a new, unfrozen table
-shared                            # unchanged, still frozen
+wider = shared >> {'w': shared.v * 2}
+longer = shared << shared
 ```
 
 `v.freeze()` does the same for a standalone Vector. Putting a frozen

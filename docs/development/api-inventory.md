@@ -43,7 +43,8 @@ The spellings below are absent from ordinary public-name completion. Python expo
 | Dot or matrix product | `a @ b` | No | [Vector](../../src/serif/vector.py) |
 | Combine columns | `t >> other`, `v >> other` | No | [Composition](../../src/serif/_table/columns.py) |
 | Concatenate rows or values | `t << other`, `v << other` | No | [Rows](../../src/serif/_table/rows.py) |
-| Apply and assign | `t >>= other`, `t <<= other`, `v += 1` | Rebinds a simple name. Attribute and item targets also invoke a setter. | [Mutation](../mutation.md) |
+| Append in place | `t >>= other`, `t <<= other` | Yes, aliases observe the change. | [Mutation](../mutation.md) |
+| Apply and assign | `v += 1` | Rebinds a simple name. Attribute and item targets also invoke a setter. | [Mutation](../mutation.md) |
 
 ### Why the assignment target matters
 
@@ -53,8 +54,8 @@ from serif import Table
 t = Table({"x": [1, 2]})
 original = t
 t >>= {"y": t.x * 2}
-assert t is not original
-assert list(original.column_names()) == ["x"]
+assert t is original
+assert list(original.column_names()) == ["x", "y"]
 
 same_table = t
 previous = t.x
@@ -64,7 +65,7 @@ assert list(same_table.x) == [2, 3]
 assert list(previous) == [1, 2]
 ```
 
-The first assignment binds a new table to a local name. The second writes a replacement column through the table. Keep both cases in any future review of augmented assignment.
+The first assignment appends a column to the same table. The second writes a replacement column through the table. Keep both cases in any future review of augmented assignment.
 
 ## Named operations
 
